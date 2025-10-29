@@ -1,19 +1,4 @@
-"""import time
-from adafruit_servokit import ServoKit
-import sys
-import math
-import random
-
-m_max_deg = 180
-m_min_deg = 0
-m_reset = [97,80]
-const_var.m_deg_actuel = []
-nb_moteur = 2
-test = 0
-kit = ServoKit(channels = 16)"""
-
 import const_var
-#import ft_camera
 
 def mono_calibrage(mX,v_reset):
 	if len(const_var.m_deg_actuel) == const_var.nb_moteur:
@@ -61,15 +46,10 @@ def add_rotation(mX,deg,m_deg_actuel):
 	while count < deg:
 		if const_var.m_deg_actuel[mX] + step > const_var.m_max_deg:
 			return
-		
-		progress = count / step
-		smooth = (1 - const_var.math.cos(progress * const_var.math.pi)) / 2
-		angle = start + deg * smooth
-
 		const_var.kit.servo[mX].angle = const_var.m_deg_actuel[mX] + step
 		const_var.m_deg_actuel[mX] += step
 		count += step
-		const_var.time.sleep(0.005)
+		const_var.time.sleep(0.003)
 	print(f"[{const_var.time.strftime("%H:%M:%S")}][Système] {deg} deg ont bien été ajouter au {const_var.m_deg_actuel[mX] - deg} deg déjà  présent ({const_var.m_deg_actuel[mX]} deg actuellement) du moteur {mX}.")
 
 def remove_rotation(mX,deg,m_deg_actuel):
@@ -85,15 +65,10 @@ def remove_rotation(mX,deg,m_deg_actuel):
 	while count < deg:
 		if const_var.m_deg_actuel[mX] - step < const_var.m_min_deg:
 			return
-		
-		progress = count / step
-		smooth = (1 - const_var.math.cos(progress * const_var.math.pi)) / 2
-		angle = start + deg * smooth
-
 		const_var.kit.servo[mX].angle = const_var.m_deg_actuel[mX] - step
 		const_var.m_deg_actuel[mX] -= step
 		count += step
-		const_var.time.sleep(0.005)
+		const_var.time.sleep(0.003)
 	print(f"[{const_var.time.strftime("%H:%M:%S")}][Système] {deg} deg ont bien été retiré au {const_var.m_deg_actuel[mX] + deg} deg déjà  présent ({const_var.m_deg_actuel[mX]} deg actuellement) du moteur {mX}.")
 
 def ft_test(test, nb_moteur, m_min_deg, m_max_deg, m_reset):
@@ -164,7 +139,7 @@ def random_pos(duration):
 	m = 0
 	start = const_var.time.time()
 	while const_var.time.time() - start < duration:
-		m = 0 
+		m = 0
 		while m != const_var.nb_moteur:
 			v1 = const_var.random.randint(0,180)
 			const_var.kit.servo[m].angle = v1
@@ -176,7 +151,5 @@ def random_pos(duration):
 def space():
 	for i in range(3):
 		print("\t")
-
-space()
 
 

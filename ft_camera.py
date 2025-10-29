@@ -1,33 +1,3 @@
-"""from picamera2 import Picamera2
-import const_var.cv2
-import const_var.time
-import const_var.threading
-from adafruit_servokit import ServoKit
-import ft_moteur
-
-#Variable & constante
-const_var. = 320
-const_var.h_cam = 240
-stop_function = True
-
-#Servo setup
-kit = ServoKit(channels = 16)
-
-#Camera setup
-const_var.picam2 = Picamera2()
-video_config = const_var.picam2.create_video_configuration(
-    main={"size": (const_var.,const_var.h_cam)},
-    controls={"FrameRate": 60})
-const_var.picam2.configure(video_config)
-
-#const_var.cv2 const_var.detector setup
-const_var.detector = const_var.cv2.Faceconst_var.DetectorYN.create(model = "/home/pi/Documents/face_detection_yunet_2023mar_int8bq.onnx",
-				config="",
-				input_size=(const_var.,const_var.h_cam),
-				score_threshold=0.75,
-				nms_threshold=0.3,
-				top_k=1)
-"""
 import const_var
 import ft_moteur
 
@@ -60,7 +30,11 @@ def cam2moteur(mid_face_x, mid_face_y):
 
 def image_processing():
 	stop_function = True
+	step = 10
+	count_x = 0
+	count_y = 0
 	while stop_function:
+		faces = []
 		frame = const_var.picam2.capture_array()
 		frame = const_var.cv2.cvtColor(frame, const_var.cv2.COLOR_RGBA2BGR)
 		success, faces = const_var.detector.detect(frame)
@@ -71,6 +45,13 @@ def image_processing():
 				const_var.cv2.putText(frame, f"y: {int(y)}, x:{int(x)}, {score*100:.2f}%", (int(x), int(y) - 10), const_var.cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 0, 0), 1)
 				const_var.cv2.rectangle(frame, (int(x), int(y)), (int(x + w), int(y + h)), (255, 0, 0), 1)
 				const_var.cv2.circle(frame, (int(x+(w/2)), int(y+(h/2))), radius=3, color=(0, 0, 255), thickness=-1)
+		else:
+			if const_var.m_deg_actuel[0] + step > const_var.m_max_deg:
+				ft_moteur.remove_rotation(0,const_var.m_deg_actuel[0],const_var.m_deg_actuel)
+				ft_moteur.add_rotation(1,step,const_var.m_deg_actuel)
+			if const_var.m_deg_actuel[1] + step > const_var.m_max_deg:
+				ft_moteur.remove_rotation(1,const_var.m_deg_actuel[1],const_var.m_deg_actuel)
+			ft_moteur.add_rotation(0,step,const_var.m_deg_actuel)
 
 		const_var.cv2.imshow("OpenCV",frame)
 		if const_var.cv2.waitKey(1) & 0xFF == ord('q'):

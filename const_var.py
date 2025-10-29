@@ -30,7 +30,7 @@ video_config = picam2.create_video_configuration(
 picam2.configure(video_config)
 
 #cv2 detector setup
-detector = cv2.FaceDetectorYN.create(model = "/home/pi/Documents/face_detection_yunet_2023mar_int8bq.onnx",
+detector = cv2.FaceDetectorYN.create(model = "/home/pi/Documents/model/face_detection_yunet_2023mar_int8bq.onnx",
 				config="",
 				input_size=(w_cam,h_cam),
 				score_threshold=0.75,
