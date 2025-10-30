@@ -7,6 +7,8 @@ def cam2moteur(mid_face_x, mid_face_y):
 	mid_cam_y = const_var.h_cam/2
 	sensibilite_x = 0.15
 	sensibilite_y = 0.15
+	ecart_x = 17.5
+	ecart_y = 25
 
 
 	coef_c2m_x = 180/const_var.w_cam
@@ -15,16 +17,16 @@ def cam2moteur(mid_face_x, mid_face_y):
 	diff_x = abs(mid_cam_x - mid_face_x)
 	diff_y = abs(mid_cam_y - mid_face_y)
 
-	if mid_face_x < mid_cam_x and diff_x > 15:
+	if mid_face_x < mid_cam_x and diff_x > ecart_x:
 		#moteur vers la gauche
 		ft_moteur.add_rotation(0,diff_x*coef_c2m_x*sensibilite_x,const_var.m_deg_actuel)
-	elif mid_face_x > mid_cam_x and diff_x > 15:
+	elif mid_face_x > mid_cam_x and diff_x > ecart_x:
 		#vers la droite
 		ft_moteur.remove_rotation(0,diff_x*coef_c2m_x*sensibilite_x,const_var.m_deg_actuel)
-	if mid_face_y > mid_cam_y and diff_y > 15:
+	if mid_face_y > mid_cam_y and diff_y > ecart_y:
 		#vers le bas
 		ft_moteur.add_rotation(1,diff_y*coef_c2m_y*sensibilite_y,const_var.m_deg_actuel)
-	elif mid_face_y < mid_cam_y and diff_y > 15:
+	elif mid_face_y < mid_cam_y and diff_y > ecart_y:
 		#vers le haut
 		ft_moteur.remove_rotation(1,diff_y*coef_c2m_y*sensibilite_y,const_var.m_deg_actuel)
 
