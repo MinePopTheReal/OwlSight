@@ -6,7 +6,6 @@ import random
 #import ft_moteur
 #import ft_camera
 import threading
-from picamera2 import Picamera2
 from adafruit_servokit import ServoKit
 
 #Variable & constante
@@ -19,20 +18,20 @@ m_deg_actuel = []
 nb_moteur = 2
 test = 0
 
-#Servo setup
+# Servo setup
 kit = ServoKit(channels = 16)
 
-#Camera setup
+# Camera setup
 picam2 = Picamera2()
 video_config = picam2.create_video_configuration(
     main={"size": (w_cam,h_cam)},
     controls={"FrameRate": 60})
 picam2.configure(video_config)
 
-#cv2 detector setup
+# cv2 detector setup
 detector = cv2.FaceDetectorYN.create(model = "/home/pi/Documents/model/face_detection_yunet_2023mar_int8bq.onnx",
-				config="",
-				input_size=(w_cam,h_cam),
-				score_threshold=0.75,
-				nms_threshold=0.3,
-				top_k=1)
+                                     config="",
+                                     input_size=(w_cam, h_cam),
+                                     score_threshold=0.75,
+                                     nms_threshold=0.3,
+                                     top_k=1)
