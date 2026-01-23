@@ -9,6 +9,11 @@ parser.add_argument('-v', '--verbose', action='store_true',
                     help='Increase output verbosity.')
 args = parser.parse_args()
 
+
+v_verbose = False
+v_bench = False
+v_test = False
+
 print(args.bench, args.test)
 if (args.bench):
     v_bench = True
