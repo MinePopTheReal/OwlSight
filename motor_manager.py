@@ -32,11 +32,9 @@ class MotorManager:
         kit.servo[self.v_motor_tag].angle = self.v_reset
         self.actual_deg = self.v_reset
         if parsing.v_verbose:
-            print(f"""[{time.strftime("%H:%M:%S")}]: The
-                {self.v_motor_tag} motor have been
-                correctly update to {self.v_reset}""")
+            print(f"[{time.strftime("%H:%M:%S")}]: The {self.v_motor_tag} motor have been correctly update to {self.v_reset}")
 
-    def go_to(self, deg: int) -> None:
+    def rotate(self, deg: int) -> None:
         """
         This function is use to rotate motor
 
@@ -51,14 +49,13 @@ class MotorManager:
             kit.servo[self.v_motor_tag].angle = deg
             self.actual_deg += deg
             if parsing.v_verbose:
-                print(f"""[{time.strftime("%H:%M:%S")}]: The
-                    {self.v_motor_tag} motor have been
-                    correctly update to {deg}""")
+                print(f"[{time.strftime("%H:%M:%S")}]: The {self.v_motor_tag} motor have been correctly update to {deg}")
 
 
 kit = ServoKit(channels=16)
 if __name__ == '__main__':
     motor_1 = MotorManager(config.v_init_m1, 1)
-    motor_1 = MotorManager(config.v_init_m2, 2)
+    motor_2 = MotorManager(config.v_init_m2, 2)
     time.sleep(2)
-    motor_1 = MotorManager(config.v_init_m1, 1)
+    motor_1.rotate(5)
+    motor_2.rotate(5)
