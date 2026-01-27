@@ -14,7 +14,6 @@ v_verbose = False
 v_bench = False
 v_test = False
 
-print(args.bench, args.test)
 if (args.bench):
     v_bench = True
 if (args.test):

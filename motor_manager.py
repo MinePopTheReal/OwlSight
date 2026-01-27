@@ -29,10 +29,14 @@ class MotorManager:
         This function is use to put the motor to this original values
         like a 'reset'
         """
-        kit.servo[self.v_motor_tag].angle = self.v_reset
-        self.actual_deg = self.v_reset
-        if parsing.v_verbose:
-            print(f"[{time.strftime("%H:%M:%S")}]: The {self.v_motor_tag} motor have been correctly update to {self.v_reset}")
+        if self.actual_deg == self.v_reset:
+            if parsing.v_verbose:
+                print(f"[{time.strftime("%H:%M:%S")}]: No need to calibrate the motor; it is already at its default value.")
+        else:
+            kit.servo[self.v_motor_tag].angle = self.v_reset
+            self.actual_deg = self.v_reset
+            if parsing.v_verbose:
+                print(f"[{time.strftime("%H:%M:%S")}]: The {self.v_motor_tag} motor have been correctly update to {self.v_reset}")
 
     def rotate(self, deg: int) -> None:
         """
@@ -49,13 +53,13 @@ class MotorManager:
             kit.servo[self.v_motor_tag].angle = deg
             self.actual_deg += deg
             if parsing.v_verbose:
-                print(f"[{time.strftime("%H:%M:%S")}]: The {self.v_motor_tag} motor have been correctly update to {deg}")
+                print(f"[{time.strftime("%H:%M:%S")}]: The {self.v_motor_tag} motor have been correctly update to {deg}.")
 
 
 kit = ServoKit(channels=16)
 if __name__ == '__main__':
-    motor_1 = MotorManager(config.v_init_m1, 1)
-    motor_2 = MotorManager(config.v_init_m2, 2)
+    motor_1 = MotorManager(config.v_init_m1, 0)
+    motor_2 = MotorManager(config.v_init_m2, 1)
     time.sleep(2)
     motor_1.rotate(5)
     motor_2.rotate(5)
