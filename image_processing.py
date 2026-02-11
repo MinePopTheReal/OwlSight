@@ -4,6 +4,7 @@ import config
 import parsing
 import numpy as np
 import motion_controller as mc
+import os
 
 
 class ErrorWithFaceDetection(Exception):
@@ -20,12 +21,11 @@ def image_processing(detector, picam2) -> None:
         frame: np.ndarray = picam2.capture_array()
         frame = cv2.cvtColor(frame, cv2.COLOR_RGBA2BGR)
         success, face = detector.detect(frame)
-        nb_faces: int = face.shape[0]
-        print(type(face))
         if not success:
             raise ErrorWithFaceDetection("""
 An error occurred during face detection.""")
         if face is not None:
+            nb_faces: int = face.shape[0]
             x: int
             y: int
             w: int
@@ -36,14 +36,15 @@ An error occurred during face detection.""")
                 score = float(score)
                 if parsing.v_bench:
                     draw_on_frame(frame, x, y, w, h, score)
-                display_frame(frame)
             if nb_faces > 1:
                 coord: tuple = take_the_best_score(face)
-            mc.test(coord)
-    clean_exit()
+            # mc.test(coord)
+        display_frame(frame)
+    clean_exit(picam2)
 
 
 def init(picam2):
+    os.environ["LIBCAMERA_LOG_LEVELS"] = "3"
     detector = cv2.FaceDetectorYN.create(model="/home/minepop/Documents/face_tracking_project/model/face_detection_yunet_2023mar_int8bq.onnx",
                                          config="",
                                          input_size=(config.v_width,
@@ -54,22 +55,18 @@ def init(picam2):
     # Camera setup
     video_config = picam2.create_video_configuration(
         main={"size": (config.v_width, config.v_height)},
-        controls={"FrameRate": 40})
+        controls={"FrameRate": 60})
     picam2.configure(video_config)
+    picam2.start()
     return detector
 
 
 def display_frame(frame) -> None:
     global run_function
     global font
-    cv2.namedWindows('Video flow', cv2.WINDOW_AUTOSIZE)
     cv2.imshow("Video flow", frame)
-    # cv2.putText(frame, f"{(score*100):.2f}%", (x, y - 10),
-    #             font, 0.4, (255, 0, 0), 1)
-    if cv2.waitKey(0.25) == ord('1'):
+    if cv2.waitKey() == ord('1'):
         run_function = False
-    if cv2.waitKey(0.25) == ord('2'):
-        parsing.v_bench = not parsing.v_bench
 
 
 def draw_on_frame(frame: np.ndarray, x: int, y: int, w: int, h: int,
@@ -89,7 +86,10 @@ def take_the_best_score(face: np.ndarray):
     return max_coord
 
 
-def clean_exit() -> None:
+def clean_exit(picam2) -> None:
+    global run_function
+    run_function = False
+    picam2.stop()
     cv2.destroyAllWindows()
 
 
@@ -98,10 +98,11 @@ if __name__ == "__main__":
     font = cv2.FONT_HERSHEY_SIMPLEX
     picam2 = Picamera2()
     detector = init(picam2)
+    print("The program is starting...")
     try:
         image_processing(detector, picam2)
-    except ErrorWithFaceDetection:
+    except (ErrorWithFaceDetection, KeyboardInterrupt):
         print("An error are occured.")
-        clean_exit()
     finally:
+        clean_exit(picam2)
         print("The program is to close properly.")
