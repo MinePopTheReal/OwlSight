@@ -11,7 +11,7 @@ class ErrorWithFaceDetection(Exception):
     pass
 
 
-def image_processing(detector) -> None:
+def image_processing(detector, picam2) -> None:
     global run_function
     global font
     while run_function:
@@ -43,9 +43,8 @@ An error occurred during face detection.""")
     clean_exit()
 
 
-def init():
-    detector = cv2.FaceDetectorYN.create(model="""
-    /home/pi/Documents/model/face_detection_yunet_2023mar_int8bq.onnx""",
+def init(picam2):
+    detector = cv2.FaceDetectorYN.create(model="/home/minepop/Documents/face_tracking_project/model/face_detection_yunet_2023mar_int8bq.onnx",
                                          config="",
                                          input_size=(config.v_width,
                                                      config.v_height),
@@ -53,7 +52,6 @@ def init():
                                          nms_threshold=0.3,
                                          top_k=1)
     # Camera setup
-    picam2 = Picamera2()
     video_config = picam2.create_video_configuration(
         main={"size": (config.v_width, config.v_height)},
         controls={"FrameRate": 40})
@@ -98,9 +96,10 @@ def clean_exit() -> None:
 if __name__ == "__main__":
     run_function = True
     font = cv2.FONT_HERSHEY_SIMPLEX
-    detector = init()
+    picam2 = Picamera2()
+    detector = init(picam2)
     try:
-        image_processing(detector)
+        image_processing(detector, picam2)
     except ErrorWithFaceDetection:
         print("An error are occured.")
         clean_exit()
