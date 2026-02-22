@@ -46,6 +46,10 @@ def parse_flags() -> dict[str, bool]:
     return (args.__dict__)
 
 
+def main() -> dict[str, bool]:
+    flags: dict[str, bool] = parse_flags()
+    return flags
+
+
 if __name__ == "__main__":
-    flags = parse_flags()
-    print(flags)
+    main()

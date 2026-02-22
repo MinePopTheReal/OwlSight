@@ -2,14 +2,7 @@ from adafruit_servokit import ServoKit
 import config
 import time
 import parsing
-import sys
-
-
-class ErrorsManager:
-    @staticmethod
-    def displayErrors(message):
-        err = sys.stderr
-        print(f"""[{time.strftime("%H:%M:%S")}][ERROR]: {message}""", file=err)
+from error_manager import 
 
 
 class MotorManager:

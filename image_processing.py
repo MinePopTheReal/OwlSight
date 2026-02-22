@@ -5,11 +5,9 @@ import parsing
 import numpy as np
 import motion_controller as mc
 import os
-
-
-class ErrorWithFaceDetection(Exception):
-    """Raised when face detection fails."""
-    pass
+from error_manager import ErrorWithFaceDetection
+from pathlib import Path
+from typing import Any, Tuple
 
 
 def image_processing(detector, picam2) -> None:
@@ -17,19 +15,16 @@ def image_processing(detector, picam2) -> None:
     global font
     while run_function:
         success: bool
+        coord: Tuple[int, int]
         face: np.ndarray
         frame: np.ndarray = picam2.capture_array()
         frame = cv2.cvtColor(frame, cv2.COLOR_RGBA2BGR)
         success, face = detector.detect(frame)
         if not success:
-            raise ErrorWithFaceDetection("""
-An error occurred during face detection.""")
+            raise ErrorWithFaceDetection("\
+An error occurred during face detection.")
         if face is not None:
             nb_faces: int = face.shape[0]
-            x: int
-            y: int
-            w: int
-            h: int
             score: float
             for x, y, w, h, score in face[:, [0, 1, 2, 3, -1]]:
                 x, y, w, h = int(x), int(y), int(w), int(h)
@@ -37,21 +32,33 @@ An error occurred during face detection.""")
                 if parsing.v_bench:
                     draw_on_frame(frame, x, y, w, h, score)
             if nb_faces > 1:
-                coord: tuple = take_the_best_score(face)
-            # mc.test(coord)
-        display_frame(frame)
+                coord = take_the_best_score(face)
+            else:
+                coord = (x, y)
+            mc.test(coord)
+        cv2.imshow("Video flow", frame)
+        if cv2.waitKey() == ord('1'):
+            run_function = False
     clean_exit(picam2)
 
 
-def init(picam2):
-    os.environ["LIBCAMERA_LOG_LEVELS"] = "3"
-    detector = cv2.FaceDetectorYN.create(model="/home/minepop/Documents/face_tracking_project/model/face_detection_yunet_2023mar_int8bq.onnx",
-                                         config="",
-                                         input_size=(config.v_width,
-                                                     config.v_height),
-                                         score_threshold=0.75,
-                                         nms_threshold=0.3,
-                                         top_k=1)
+def init(picam2) -> Any:
+    # Path of model
+    project_path: Path = Path().absolute()
+    file: str = "model/face_detection_yunet_2023mar_int8bq.onnx"
+    file_path: str = str(project_path / file)
+    # Display info from libcamera
+    if not parsing.v_verbose:
+        os.environ["LIBCAMERA_LOG_LEVELS"] = "3"
+    # Model setup
+    detector = cv2.FaceDetectorYN.create(
+        model=file_path,
+        config="",
+        input_size=(config.v_width, config.v_height),
+        score_threshold=0.75,
+        nms_threshold=0.3,
+        top_k=1
+        )
     # Camera setup
     video_config = picam2.create_video_configuration(
         main={"size": (config.v_width, config.v_height)},
@@ -59,14 +66,6 @@ def init(picam2):
     picam2.configure(video_config)
     picam2.start()
     return detector
-
-
-def display_frame(frame) -> None:
-    global run_function
-    global font
-    cv2.imshow("Video flow", frame)
-    if cv2.waitKey() == ord('1'):
-        run_function = False
 
 
 def draw_on_frame(frame: np.ndarray, x: int, y: int, w: int, h: int,
@@ -101,8 +100,9 @@ if __name__ == "__main__":
     print("The program is starting...")
     try:
         image_processing(detector, picam2)
-    except (ErrorWithFaceDetection, KeyboardInterrupt):
+    except Exception as e:
         print("An error are occured.")
+        print(e)
     finally:
         clean_exit(picam2)
         print("The program is to close properly.")

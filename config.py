@@ -81,21 +81,21 @@ class ConfigManager:
         """
         return Path(self.file_name).is_file()
 
-    def get_config(self) -> dict[str, int]:
+    def get_config(self) -> ConfigModel:
         """Check if the values are correct
 
         Returns:
-            dict[str, int]: Dict which represents the variables in my config
+            ConfigModel: Represents the variables in my config
         """
         value = self.parse_file()
-        return ConfigModel(**value).model_dump()
+        return ConfigModel(**value)
 
 
-def main() -> dict[str, int]:
+def load_config() -> ConfigModel:
     """Organise parsing and checking if value is valid
 
     Returns:
-        dict[str, int]: Dict which represents the variables in my config
+        ConfigModel: Represents the variables in my config
     """
     default_config = {
         "# display": "min 50 and max 1920",
@@ -115,7 +115,7 @@ def main() -> dict[str, int]:
 
 if __name__ == "__main__":
     try:
-        print(f"Test Parsing, value return:\n{main()}")
+        print(f"Test Parsing, value return:\n{load_config()}")
     except ValueError:
         print("ERROR: name or value in config file are invalid")
     except NoDefaultArgument as e:
