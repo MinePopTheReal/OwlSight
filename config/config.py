@@ -1,5 +1,9 @@
 # non-custom module
-from pydantic import BaseModel, field_validator, Field
+from pydantic import (
+    BaseModel,
+    field_validator,
+    Field
+    )
 from configparser import ConfigParser
 from typing import Optional, Any
 from pathlib import Path
@@ -107,10 +111,10 @@ def load_config() -> ConfigModel:
         "v_init_m1": "97",
         "v_init_m2": "80"
     }
-    obj = ConfigManager("config.ini", default_config)
-    if not obj.is_exist():
-        obj.create_config_file()
-    return obj.get_config()
+    config = ConfigManager("config.ini", default_config)
+    if not config.is_exist():
+        config.create_config_file()
+    return config.get_config()
 
 
 if __name__ == "__main__":
