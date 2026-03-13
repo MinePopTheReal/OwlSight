@@ -7,6 +7,7 @@ from cv2 import (
     waitKey,
     imshow,
     rectangle,
+    circle,
     putText,
     destroyAllWindows
     )
@@ -15,8 +16,8 @@ from pathlib import Path
 from os import environ
 import numpy as np
 # custon module
-from error_manager import ErrorWithFaceDetection
-from motion_controller import EngineOrder
+# from error_manager import ErrorWithFaceDetection
+from algorithm.motion_controller import EngineOrder
 
 
 class ImageProcessing:
@@ -26,6 +27,7 @@ class ImageProcessing:
 
     @classmethod
     def image_processing(cls, detector, v_bench) -> None:
+        motor_mov = EngineOrder()
         while cls.run_function:
             success: bool
             coord: tuple[int, int]
@@ -34,13 +36,13 @@ class ImageProcessing:
             frame = cvtColor(frame, COLOR_RGBA2BGR)
             success, face = detector.detect(frame)
             if not success:
-                raise ErrorWithFaceDetection(
-                    "An error occurred during face detection."
-                    )
+                # raise ErrorWithFaceDetection(
+                #     "An error occurred during face detection."
+                #     )
+                raise Exception
             if face is not None:
                 nb_faces: int = face.shape[0]
                 score: float
-                motor_mov = EngineOrder()
                 for x, y, w, h, score in face[:, [0, 1, 2, 3, -1]]:
                     x, y, w, h = int(x), int(y), int(w), int(h)
                     score = float(score)
@@ -53,14 +55,16 @@ class ImageProcessing:
                     size: tuple[int, int] = (w, h)
                 motor_mov.engine_order(coord,  size)  # order for engines
             imshow("Video flow", frame)
-            if waitKey() == ord('1'):
+            if waitKey(1) == ord('1'):
                 cls.run_function = False
         cls.clean_exit()
 
     @classmethod
     def init(cls, v_verbose: bool, v_width, v_height) -> FaceDetectorYN:
         # Path of model
-        project_path: Path = Path().absolute()
+        project_path: Path = Path(__file__).resolve().parent.parent
+        # model_path = BASE_DIR / "model" / "face_detection_yunet_2023mar_int8bq.onnx"
+        # project_path: Path = Path().absolute()
         file: str = "model/face_detection_yunet_2023mar_int8bq.onnx"
         file_path: str = str(project_path / file)
         # Display info from libcamera
@@ -88,6 +92,8 @@ class ImageProcessing:
                       data: tuple[int, int, int, int, float]) -> None:
         x, y, w, h, score = data
         rectangle(frame, (x, y), (x + w, y + h), (0, 0, 255), 1)
+        circle(frame, (x + w//2, y + h//2), 1, (0, 0, 255), 1)
+        circle(frame, (320//2, 240//2), 1, (0, 255, 0), 1) # fix for all windows format
         putText(frame, f"{(score*100):.2f}%", (x, y - 10),
                 cls.font, 0.4, (255, 0, 0), 1)
 
@@ -110,7 +116,7 @@ class ImageProcessing:
 
 if __name__ == "__main__":
     obj = ImageProcessing()
-    detector = obj.init(True, 1000, 1000)
+    detector = obj.init(True, 320, 240)
     print("The program is starting...")
     try:
         obj.image_processing(detector, True)
