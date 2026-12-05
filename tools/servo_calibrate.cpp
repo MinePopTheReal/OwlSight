@@ -154,14 +154,14 @@ void printResult(int channel, const std::optional<double>& center,
     const double maxDeg = std::abs(*positive - *center) / usPerDegree - kLimitMarginDeg;
 
     std::cout << std::format(
-        "Suggested config (limits include a {} deg safety margin):\n\n"
-        "    ServoConfig{{\n"
-        "        .channel = {},\n"
-        "        .centerPulseUs = {:.0f},\n"
-        "        .inverted = {},\n"
-        "        .minAngleDeg = {:.1f},\n"
-        "        .maxAngleDeg = {:.1f},\n"
-        "    }}\n",
+        "Suggested config (limits include a {} deg safety margin).\n"
+        "Paste it in config/bigbrother.toml, replacing XXX by pan or tilt:\n\n"
+        "[servos.XXX]\n"
+        "channel = {}\n"
+        "center_pulse_us = {:.0f}\n"
+        "inverted = {}\n"
+        "min_angle_deg = {:.1f}\n"
+        "max_angle_deg = {:.1f}\n",
         kLimitMarginDeg, channel, *center, negativeIsAbove ? "true" : "false", minDeg, maxDeg);
 }
 

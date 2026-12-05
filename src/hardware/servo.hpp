@@ -32,6 +32,12 @@ struct ServoConfig {
 
 // A hobby servo on one PCA9685 channel, driven in logical degrees.
 // The Pca9685 passed to the constructor MUST outlive this object.
+// Checks that a calibration is usable (channel, travel containing 0, pulses
+// within the safe range); throws std::invalid_argument otherwise. Called by
+// the Servo constructor, and by the config loader so that a bad file is
+// caught even in --dry-run mode, where no Servo is created.
+void validateServoConfig(const ServoConfig& config);
+
 class Servo {
 public:
     // Absolute safety bounds for any pulse sent to a servo.

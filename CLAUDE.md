@@ -17,7 +17,8 @@ practices.
 | `3D_models/` | STL/STEP files of the 3D-printed frame (designed by the user) — keep |
 | `model/` | YuNet face-detection model (`face_detection_yunet_2023mar.onnx`, fp32) — keep |
 | `legacy_python/` | **Previous Python version** (src, config.ini, Makefile, uv files, venv). Git-ignored, kept only as a reference during the rewrite, **to be deleted** once the C++ version reaches parity |
-| `docs/` | Learning docs written for the user, in French (`i2c.md`, `pca9685.md`): concepts + diagrams + worked numbers. Keep them in sync with the code |
+| `docs/` | Learning docs written for the user, in French (`i2c.md`, `pca9685.md`, `camera.md`,
+`face_detection.md`, `control.md`, `main_loop.md`, `config.md`, `display.md`): concepts + diagrams + worked numbers. Keep them in sync with the code |
 | `README.md` | README skeleton (still describes the Python project; to rewrite later) |
 
 The legacy code is a **reference for behavior, not for style**: read it to
@@ -115,10 +116,89 @@ user's general default preferences:
 - **Camera capture**: **libcamera** used directly from C++ (lowest overhead:
   no GStreamer pipeline, no extra process, direct buffer access). The
   user's priority is low resource usage.
+  Implemented in `src/vision/camera.{hpp,cpp}` (library `bigbrother_vision`,
+  libcamera linked PRIVATE via pkg-config, header only forward-declares
+  libcamera types). Sensor: **OV5647** (640x480 mode, max 58.9 fps).
+  Format `formats::RGB888` (= BGR bytes in memory, OpenCV order, no CPU
+  conversion), 4 buffers, mmap'd once. **Copy strategy (A)**: the callback
+  (libcamera thread) clones the frame, swaps it into a mutex-protected
+  "latest frame" mailbox, rings a condition variable and requeues the request
+  at once; `waitForFrame(cv::Mat&, timeout)` shares the image (refcount, no
+  second copy). **Frame rate range 30–60 fps** via `FrameDurationLimits`.
+  Test tool `tools/camera_test`. Verified 2026-12-04: 31.9 fps in a dark room,
+  colors identical to `rpicam-still`.
+  Stop race fixed: a `requeue_` flag under the mutex stops the callback from
+  requeuing once `cleanup()` begins (mutex released before `stop()` to avoid
+  a deadlock).
+- **Face detection module** (`src/vision/face_detector.{hpp,cpp}`):
+  `FaceDetector::detect()` returns **all** faces (`std::vector<Face>`, best
+  score first), stateless. `Face` = box clamped to the image, center from the
+  **unclamped** box, score, 5 landmarks. Config: model path, score 0.75,
+  NMS 0.3, 4 threads (global `cv::setNumThreads`). Measured: ~24 ms/frame.
+- **Face selection** (`src/vision/face_tracker.{hpp,cpp}`, user's choice):
+  `FaceTracker::update(faces, now)`: no lock → largest face; locked → face
+  nearest to the previous center. Lock kept through losses shorter than
+  `forgetAfter` (500 ms, time-based, not frame-based). Test tool
+  `tools/face_test` (camera → detector → tracker, saves an annotated image).
+- **Controller** (`src/control/controller.{hpp,cpp}`, library
+  `bigbrother_control`, OpenCV core only): **pure computation**, never
+  touches the servos. `update(optional faceCenter, dt, current PanTilt)` →
+  `PanTilt` step for `moveBy`. Chain: px → deg via FOV (datasheet 53.5°×41.4°,
+  measure later only if imprecise) → exponential smoothing (τ 0.04 s,
+  α = 1−e^(−dt/τ), reset on loss) → soft dead zone 1° → Kp 6 /s → speed
+  limit 90 °/s → × dt (dt capped at 0.1 s). Tilt sign inverted (image y
+  down). Legacy "gain decreases with face size" **dropped** (angle conversion
+  is distance-independent). Face lost: hold, then return to center at
+  20 °/s after 3 s. Simulated: identical trajectory at 30 and 60 fps.
+  **No unit tests for now** (user's choice).
+  First real run (Kp 3, τ 0.1, dz 1.5) was "much too sluggish": a P
+  controller lags a moving face by ≈ speed/Kp, and τ 0.1 added more delay
+  than camera+detection. Retuned to Kp 6, τ 0.04, dz 1.0 (simulated with a
+  2-frame delay: lag 2.5° at 20 °/s, 1.9° overshoot on a 15° step).
+- **Main loop** (`src/main.cpp`, program `bigbrother`): the real app (user's
+  choice, no separate track_test). Builds software first (camera, detector,
+  tracker, controller), hardware last (`Arm`). `dt` from `steady_clock` at
+  frame receipt (option A; libcamera SensorTimestamp only if irregularities
+  are seen). Stop: `sigaction` on SIGINT/SIGTERM sets a lock-free
+  `std::atomic<bool>`; the loop checks it (waitForFrame timeout 200 ms).
+  `Arm` (in main.cpp) = RAII guard owning `optional<Pca9685>`/`optional<Servo>`,
+  parks in its destructor (normal exit, Ctrl+C, exceptions). `--dry-run`:
+  no hardware opened, angles simulated with the same clamping. Status line
+  once per second (fps, detect ms, face error px, angles,
+  tracking/holding/returning via `Controller::mode()`). Minimal hand-written
+  argv parsing: `--config <file>`, `--dry-run`, `--help`.
+- **Config** (`src/config/config.{hpp,cpp}`, library `bigbrother_config`,
+  toml++ linked PRIVATE — Debian ships toml++ as a compiled shared lib, found
+  with `find_package(tomlplusplus)`): the **only** module that knows TOML.
+  `loadConfig(path)` → `LoadedConfig{AppConfig, warnings}`; `AppConfig`
+  groups the modules' existing structs (+ `HardwareConfig`: i2c bus,
+  PCA9685 address). File `config/bigbrother.toml` (versioned, commented),
+  default path, `--config` to override; no per-value CLI overrides. Rules
+  (user's choices): missing key → code default, **except `[servos.pan]` /
+  `[servos.tilt]` (required)**; unknown key/section → **warning** with line
+  number (not an error); wrong type / bad value / syntax → error with
+  file:line. Bools and strings read with `value_exact` (no conversion).
+  Servo calibration validated at load time via `validateServoConfig()`
+  (shared with the `Servo` constructor) so `--dry-run` catches bad values.
+  `servo_test [config]` reads the config; `servo_calibrate` prints a TOML
+  block to paste. Shipped with gain = 8 (6 was still "too sluggish").
 - **Graphical output**: **SSH X11 forwarding** (`ssh -X` + a window, e.g.
   `cv::imshow`), as a debug tool, optional at runtime. HTTP/MJPEG streaming
-  is to be explained to the user as a possible later alternative; the
-  display should sit behind an interface so it can be swapped.
+  explained to the user (docs/display.md §7) as a possible later
+  alternative. Implemented in `src/display/` (library `bigbrother_display`):
+  abstract `Display` (virtual `show`, `quitRequested`) → `WindowDisplay`
+  (imshow + waitKey(1); q/Esc/closing the window = quit; refuses to start
+  with a clear message if `$DISPLAY` is empty). Overlay drawing separate
+  (`drawOverlay`, reused by face_test): tracked face green, others gray,
+  landmarks, score, center cross, dead-zone rectangle
+  (`Controller::deadZonePixels()`), center→face line, status text. Drawn on
+  a copy (`frame` shares the camera mailbox memory). User's choices:
+  enabled by CLI `--display` (off by default, headless stays the default);
+  `[display] max_fps` (default 0 = every image, "as smooth as possible but
+  adjustable") and `scale` (default 1 = 320×240). Display stays in the
+  single loop; the status line reports display ms to decide if a thread is
+  ever needed. Not yet tested with a real `ssh -X` session (no Xvfb on the
+  Pi); overlay drawing verified on a saved image.
 - **Motor driver**: PCA9685 (or clone), I2C communication — confirmed
 - **PCA9685 driver**: **hand-written** over `/dev/i2c-1` (Linux i2c-dev,
   `ioctl`), no external library — a learning goal of the user.
@@ -140,7 +220,7 @@ user's general default preferences:
   - pan  (ch 1): center 1500 µs, inverted, −88..+88°
   - tilt (ch 0): center 1885 µs, inverted, −53.4..+122.7° (horn mounted
     off-center)
-  Currently hard-coded in `tools/servo_test.cpp`; to move to the TOML config.
+  Stored in `config/bigbrother.toml` (`[servos.pan]`, `[servos.tilt]`).
 - **Shutdown**: "park" = go to center, wait, then put the PCA9685 to sleep
   (servos released). The `Pca9685` destructor only puts it to sleep, as a
   safety net if the program crashes.
@@ -153,8 +233,8 @@ user's general default preferences:
 - **Control law**: time-aware controller using `dt`, starting as **P**
   with dead zone, smoothing of the face position and output clamping; add a
   D term only if oscillation is observed. Explain P/I/D before coding it.
-- **Config format**: **TOML**, parsed with **toml++** (header-only,
-  `libtomlplusplus-dev`). Chosen over JSON because it is meant to be edited
+- **Config format**: **TOML**, parsed with **toml++**
+  (`libtomlplusplus-dev`, compiled shared library on Debian). Chosen over JSON because it is meant to be edited
   by humans (comments allowed, readable, typed values).
 - **User's workstation**: Omarchy (Arch Linux + Hyprland, i.e. Wayland). The
   X11-forwarded window is displayed through XWayland.

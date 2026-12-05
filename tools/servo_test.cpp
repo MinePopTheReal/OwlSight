@@ -2,42 +2,27 @@
 // checks the saturation, then parks the arm (center, pause, outputs off).
 //
 // Run from the repo root, with the servo power supply ON:
-//     ./build/servo_test
+//     ./build/servo_test [config.toml]     (default: config/bigbrother.toml)
 //
 // Expected with a correct calibration: positive angles go RIGHT (pan) and
 // UP (tilt).
 
+#include "config/config.hpp"
 #include "hardware/pca9685.hpp"
 #include "hardware/servo.hpp"
 
 #include <chrono>
 #include <exception>
 #include <iostream>
+#include <string>
 #include <thread>
 
 using namespace std::chrono_literals;
+using bigbrother::AppConfig;
 using bigbrother::Pca9685;
 using bigbrother::Servo;
-using bigbrother::ServoConfig;
 
 namespace {
-
-// Values measured with tools/servo_calibrate on 2026-12-04 (both sides were
-// limited by the 500-2500 us safety bounds, not by the frame).
-const ServoConfig kPanConfig{
-    .channel = 1,
-    .centerPulseUs = 1500,
-    .inverted = true,
-    .minAngleDeg = -88.0,
-    .maxAngleDeg = 88.0,
-};
-const ServoConfig kTiltConfig{
-    .channel = 0,
-    .centerPulseUs = 1885,
-    .inverted = true,
-    .minAngleDeg = -53.4,
-    .maxAngleDeg = 122.7,
-};
 
 void moveAndReport(Servo& servo, const char* name, double angleDeg)
 {
@@ -49,14 +34,22 @@ void moveAndReport(Servo& servo, const char* name, double angleDeg)
 
 } // namespace
 
-int main()
+int main(int argc, char* argv[])
 {
+    const std::string configPath = (argc > 1) ? argv[1] : bigbrother::kDefaultConfigPath;
+
     try {
-        Pca9685 pca("/dev/i2c-1");
+        const auto loaded = bigbrother::loadConfig(configPath);
+        for (const std::string& warning : loaded.warnings) {
+            std::cerr << "Warning: " << warning << '\n';
+        }
+        const AppConfig& config = loaded.config;
+
+        Pca9685 pca(config.hardware.i2cBus, config.hardware.pca9685Address);
         std::cout << "PCA9685 ready, real PWM frequency: " << pca.frequency() << " Hz\n";
 
-        Servo pan(pca, kPanConfig);
-        Servo tilt(pca, kTiltConfig);
+        Servo pan(pca, config.pan);
+        Servo tilt(pca, config.tilt);
         std::cout << "Both servos centered.\n";
         std::this_thread::sleep_for(1s);
 

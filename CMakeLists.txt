@@ -21,7 +21,17 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # --- Dependencies ------------------------------------------------------------
-find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc objdetect dnn)
+find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs objdetect dnn highgui)
+
+# libcamera ships no CMake package, only a pkg-config file (libcamera.pc).
+# pkg-config is a small tool that answers "which compiler/linker flags does
+# this library need?"; CMake can ask it and wrap the answer in a target.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBCAMERA REQUIRED IMPORTED_TARGET libcamera)
+
+# toml++: Debian ships it as a compiled shared library with a CMake package,
+# which provides the target tomlplusplus::tomlplusplus.
+find_package(tomlplusplus REQUIRED)
 
 # --- Hardware library --------------------------------------------------------
 # A static library: compiled once, then linked into every executable that
@@ -37,19 +47,81 @@ add_library(bigbrother_hardware STATIC
 target_include_directories(bigbrother_hardware PUBLIC src)
 target_compile_options(bigbrother_hardware PRIVATE -Wall -Wextra -Wpedantic)
 
+# --- Vision library ----------------------------------------------------------
+add_library(bigbrother_vision STATIC
+    src/vision/camera.cpp
+    src/vision/face_detector.cpp
+    src/vision/face_tracker.cpp
+)
+
+target_include_directories(bigbrother_vision PUBLIC src)
+# PUBLIC OpenCV: the headers use cv::Mat and cv::FaceDetectorYN, so users need OpenCV too.
+# PRIVATE libcamera: only camera.cpp includes libcamera headers (the header
+# just forward-declares its types), so users do not need it.
+target_link_libraries(bigbrother_vision
+    PUBLIC ${OpenCV_LIBS}
+    PRIVATE PkgConfig::LIBCAMERA
+)
+target_compile_options(bigbrother_vision PRIVATE -Wall -Wextra -Wpedantic)
+
+# --- Control library ---------------------------------------------------------
+# Pure computation (no hardware): only needs OpenCV's core types.
+add_library(bigbrother_control STATIC
+    src/control/controller.cpp
+)
+
+target_include_directories(bigbrother_control PUBLIC src)
+target_link_libraries(bigbrother_control PUBLIC ${OpenCV_LIBS})
+target_compile_options(bigbrother_control PRIVATE -Wall -Wextra -Wpedantic)
+
+# --- Display library ---------------------------------------------------------
+# Optional image display (X11 window through `ssh -X`) and overlay drawing.
+add_library(bigbrother_display STATIC
+    src/display/overlay.cpp
+    src/display/window_display.cpp
+)
+
+target_include_directories(bigbrother_display PUBLIC src)
+# PUBLIC vision: overlay.hpp uses the Face structure.
+target_link_libraries(bigbrother_display PUBLIC bigbrother_vision ${OpenCV_LIBS})
+target_compile_options(bigbrother_display PRIVATE -Wall -Wextra -Wpedantic)
+
+# --- Config library ----------------------------------------------------------
+# Reads the TOML file into the modules' config structures.
+add_library(bigbrother_config STATIC
+    src/config/config.cpp
+)
+
+target_include_directories(bigbrother_config PUBLIC src)
+# PUBLIC: config.hpp includes the other modules' headers (their structures).
+# PRIVATE toml++: only config.cpp knows about TOML.
+target_link_libraries(bigbrother_config
+    PUBLIC bigbrother_hardware bigbrother_vision bigbrother_control bigbrother_display
+    PRIVATE tomlplusplus::tomlplusplus
+)
+target_compile_options(bigbrother_config PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Main executable ---------------------------------------------------------
 add_executable(bigbrother
     src/main.cpp
 )
 
-target_link_libraries(bigbrother PRIVATE ${OpenCV_LIBS})
+target_link_libraries(bigbrother PRIVATE bigbrother_config)
 target_compile_options(bigbrother PRIVATE -Wall -Wextra -Wpedantic)
 
 # --- Test tools --------------------------------------------------------------
 add_executable(servo_test tools/servo_test.cpp)
-target_link_libraries(servo_test PRIVATE bigbrother_hardware)
+target_link_libraries(servo_test PRIVATE bigbrother_config)
 target_compile_options(servo_test PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(servo_calibrate tools/servo_calibrate.cpp)
 target_link_libraries(servo_calibrate PRIVATE bigbrother_hardware)
 target_compile_options(servo_calibrate PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(camera_test tools/camera_test.cpp)
+target_link_libraries(camera_test PRIVATE bigbrother_vision)
+target_compile_options(camera_test PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(face_test tools/face_test.cpp)
+target_link_libraries(face_test PRIVATE bigbrother_display)
+target_compile_options(face_test PRIVATE -Wall -Wextra -Wpedantic)

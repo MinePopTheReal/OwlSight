@@ -1,0 +1,66 @@
+# BigBrother configuration.
+#
+# Read once at startup: edit, save, and restart the program
+#     ./build/bigbrother [--config config/bigbrother.toml] [--dry-run]
+#
+# Any key may be removed: the program then uses its built-in default
+# (except [servos.*], which are required). An unknown key is reported as a
+# warning at startup (probably a typo). Explanations: docs/config.md.
+
+# --- Hardware ---------------------------------------------------------------
+
+[hardware]
+i2c_bus = "/dev/i2c-1"
+pca9685_address = 0x40          # check with: i2cdetect -y 1
+
+# Servo calibration: measured with ./build/servo_calibrate <channel>, which
+# prints a block to paste here. Angles: 0 = straight ahead, + = right / up.
+[servos.pan]                    # lateral axis
+channel = 1
+center_pulse_us = 1500          # pulse (us) that points the camera straight ahead
+inverted = true                 # true if a larger pulse turns left
+min_angle_deg = -88.0           # travel limits (clamped silently)
+max_angle_deg = 88.0
+# us_per_degree = 11.111        # default 2000/180 (Miuzei: 180 deg over 500-2500 us)
+
+[servos.tilt]                   # vertical axis
+channel = 0
+center_pulse_us = 1885
+inverted = true
+min_angle_deg = -53.4
+max_angle_deg = 122.7
+
+# --- Vision -----------------------------------------------------------------
+
+[camera]
+width = 320                     # also the face detector's input size
+height = 240
+min_fps = 30                    # libcamera slows down to this when it is dark
+max_fps = 60
+
+[detector]
+model = "model/face_detection_yunet_2023mar.onnx"   # relative to where you run from
+score_threshold = 0.75          # 0..1: higher = fewer false faces, more missed ones
+nms_threshold = 0.3             # 0..1: overlap above which two boxes are the same face
+threads = 4                     # CPU cores used by the neural network
+
+[tracker]
+forget_after_ms = 500           # face unseen this long -> pick a new one (the largest)
+
+# --- Control (see docs/control.md) ------------------------------------------
+
+[controller]
+gain = 10.0                      # Kp (1/s): higher = follows faster, but overshoots more
+smoothing_s = 0.03             # filter on the face position: higher = calmer but more delay
+dead_zone_deg = 2.0             # errors below this are ignored (stops jitter around the center)
+max_speed_deg_per_s = 90.0      # rotation speed limit while tracking
+return_home_after_s = 3.0       # face lost this long -> go back to the center...
+return_home_speed_deg_per_s = 60.0  # ...at this speed
+horizontal_fov_deg = 53.5       # camera field of view (OV5647 datasheet)
+vertical_fov_deg = 41.4
+
+# --- Display (only with --display, through `ssh -X`) -------------------------
+
+[display]
+max_fps = 0                     # images shown per second; 0 = every image (smoothest)
+scale = 1.0                     # window size = 320x240 * scale (2 = 4x more network data)
