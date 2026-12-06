@@ -1,337 +1,329 @@
-# Le bus I2C
+# The I2C bus
 
-> Document d'apprentissage du projet BigBrother. Il explique ce qui se passe
-> entre le Raspberry Pi et le driver de servos PCA9685, et comment le code
-> (`src/hardware/i2c_device.cpp`) s'en sert.
-> Suite : [pca9685.md](pca9685.md).
+> Learning document of the OwlSight project. It explains what happens
+> between the Raspberry Pi and the PCA9685 servo driver, and how the code
+> (`src/hardware/i2c_device.cpp`) uses it.
+> Next: [pca9685.md](pca9685.md).
 
 ---
 
-## 1. À quoi sert l'I2C ?
+## 1. What is I2C for?
 
-L'I2C (prononcé « I-deux-C » ou « I-squared-C ») est un **moyen de
-communication entre puces**, sur une même carte ou entre cartes proches. Dans
-notre projet, c'est la ligne de dialogue entre le Raspberry Pi et le PCA9685 :
+I2C (pronounced "I-two-C" or "I-squared-C") is a **way for chips to talk to
+each other**, on the same board or between nearby boards. In this project,
+it is the line of communication between the Raspberry Pi and the PCA9685:
 
 ```
- ┌──────────────┐        I2C         ┌──────────┐   impulsions   ┌────────┐
+ ┌──────────────┐        I2C         ┌──────────┐     pulses     ┌────────┐
  │ Raspberry Pi │ ─────────────────► │ PCA9685  │ ─────────────► │ Servos │
- │  (le code)   │  "canal 0 → 1,5ms" │ (driver) │   (PWM 50 Hz)  │        │
+ │  (the code)  │ "channel 0 → 1.5ms"│ (driver) │   (PWM 50 Hz)  │        │
  └──────────────┘                    └──────────┘                └────────┘
 ```
 
-Le Pi **n'envoie pas** lui-même les impulsions aux servos : il envoie des
-**consignes** au PCA9685 via l'I2C, et c'est le PCA9685 qui fabrique les
-impulsions, en continu, tout seul.
+The Pi does **not** send the pulses to the servos itself: it sends
+**instructions** to the PCA9685 over I2C, and the PCA9685 generates the
+pulses, continuously, on its own.
 
 ---
 
-## 2. Le câblage : 2 fils partagés
+## 2. Wiring: 2 shared wires
 
 ```
-                 +3,3 V
+                 +3.3 V
                    │  │
-                  ┌┴┐┌┴┐  résistances de tirage (« pull-up »)
+                  ┌┴┐┌┴┐  pull-up resistors
                   └┬┘└┬┘
-   SDA ────────────┴──┼──────────┬───────────────┬──────────  (données)
-   SCL ───────────────┴──────┬───┼───────────┬───┼──────────  (horloge)
+   SDA ────────────┴──┼──────────┬───────────────┬──────────  (data)
+   SCL ───────────────┴──────┬───┼───────────┬───┼──────────  (clock)
                              │   │           │   │
                        ┌─────┴───┴──┐   ┌────┴───┴────┐
    Raspberry Pi        │  PCA9685   │   │  PCA9685 #2 │   ...
-   (MAÎTRE)            │  adr 0x40  │   │  adr 0x41   │
+   (MASTER)            │  addr 0x40 │   │  addr 0x41  │
                        └────────────┘   └─────────────┘
-                          (ESCLAVES)
-   + un fil GND commun à tout le monde
+                          (SLAVES)
+   + one GND wire shared by everyone
 ```
 
-- **SDA** (*Serial DAta*) : les bits de données, dans les deux sens.
-- **SCL** (*Serial CLock*) : l'horloge, toujours donnée par le **maître** (le
-  Pi). Chaque impulsion d'horloge = « un bit est prêt, lis-le ».
-- **GND** : la masse commune, la référence de tension (sans elle, « 3,3 V »
-  ne veut rien dire).
+- **SDA** (*Serial DAta*): the data bits, in both directions.
+- **SCL** (*Serial CLock*): the clock, always driven by the **master** (the
+  Pi). Each clock pulse means "a bit is ready, read it".
+- **GND**: the common ground, the voltage reference (without it, "3.3 V"
+  means nothing).
 
-### Pourquoi les lignes sont « tirées » vers le haut
+### Why the lines are "pulled" up
 
-Aucune puce n'a le droit de *pousser* une ligne à 3,3 V. Les résistances de
-pull-up maintiennent les lignes **hautes par défaut**, et chaque puce peut
-seulement les **tirer vers le bas** (à 0 V). On appelle ça « collecteur
-ouvert » (*open-drain*).
+No chip is allowed to *push* a line to 3.3 V. The pull-up resistors keep the
+lines **high by default**, and each chip can only **pull them down** (to
+0 V). This is called *open-drain*.
 
-Avantage : si deux puces parlent en même temps, il n'y a jamais de
-court-circuit (aucune ne pousse contre l'autre), et n'importe qui peut forcer
-un 0. C'est ce qui permet de **mettre plusieurs puces sur les mêmes fils**.
+The benefit: if two chips talk at the same time, there is never a short
+circuit (none of them pushes against the other), and anyone can force a 0.
+This is what makes it possible to **put several chips on the same wires**.
 
 ---
 
-## 3. Plusieurs drivers sur le même bus ? Oui.
+## 3. Several drivers on the same bus? Yes.
 
-Si tu avais besoin de plus de 16 servos, tu brancherais un 2ᵉ PCA9685 **sur
-les mêmes fils SDA et SCL** (en parallèle, comme sur le schéma ci-dessus). Les
-cartes PCA9685 ont d'ailleurs souvent des connecteurs des deux côtés pour les
-chaîner.
+To drive more than 16 servos, a 2nd PCA9685 is connected **to the same SDA
+and SCL wires** (in parallel, as in the diagram above). PCA9685 boards often
+have connectors on both sides to chain them.
 
-La seule condition : **chaque puce doit avoir une adresse différente.**
+The only condition: **each chip must have a different address.**
 
 ---
 
-## 4. L'adresse, concrètement
+## 4. The address, in practice
 
-### C'est quoi ?
+### What is it?
 
-Une adresse I2C est un **numéro sur 7 bits** (0 à 127) propre à chaque puce
-du bus. Tout le monde entend tous les messages (ils sont sur les mêmes
-fils), mais chaque message **commence par l'adresse du destinataire**. Chaque
-puce compare ce numéro au sien :
+An I2C address is a **7-bit number** (0 to 127) unique to each chip on the
+bus. Everyone hears every message (they share the same wires), but each
+message **starts with the address of its recipient**. Each chip compares
+this number with its own:
 
-- c'est le sien → elle écoute et répond ;
-- ce n'est pas le sien → elle ignore le reste du message.
+- it matches → it listens and answers;
+- it does not → it ignores the rest of the message.
 
-Analogie : un couloir d'immeuble où le facteur crie « appartement 40 ! » —
-tout le monde entend, seul le 40 ouvre la porte.
+Analogy: an apartment building corridor where the mail carrier shouts
+"apartment 40!": everyone hears it, only number 40 opens the door.
 
-### D'où vient l'adresse du PCA9685 ?
+### Where does the PCA9685's address come from?
 
-Elle est en partie **gravée dans la puce**, en partie **choisie par
-câblage** grâce à 6 broches, A0 à A5 (sur les cartes, ce sont de petits
-ponts à souder) :
+Part of it is **burned into the chip**, part of it is **chosen by wiring**
+with 6 pins, A0 to A5 (on the boards, they are small solder bridges):
 
 ```
- bit :      6    5    4    3    2    1    0
+ bit:       6    5    4    3    2    1    0
           ┌────┬────┬────┬────┬────┬────┬────┐
           │ 1  │ A5 │ A4 │ A3 │ A2 │ A1 │ A0 │
           └────┴────┴────┴────┴────┴────┴────┘
-            ↑    └──────── broches : 0 = reliée à GND (défaut), 1 = reliée à VCC
-          fixé par le fabricant
+            ↑    └──────── pins: 0 = tied to GND (default), 1 = tied to VCC
+          set by the manufacturer
 
- Tous les ponts ouverts : 1 000000 = 0x40   ← ta carte
- Pont A0 soudé          : 1 000001 = 0x41   ← un 2ᵉ driver
- Pont A1 soudé          : 1 000010 = 0x42   ← un 3ᵉ
+ All bridges open : 1 000000 = 0x40   ← this project's board
+ A0 bridge soldered: 1 000001 = 0x41   ← a 2nd driver
+ A1 bridge soldered: 1 000010 = 0x42   ← a 3rd
  ...
 ```
 
-On peut donc avoir jusqu'à 62 PCA9685 sur un seul bus (certaines adresses
-sont réservées), soit près de 1000 servos.
+So up to 62 PCA9685 can share one bus (some addresses are reserved), which
+means nearly 1000 servos.
 
-L'adresse **0x70** que tu vois dans `i2cdetect` est l'adresse « *All Call* » :
-**tous** les PCA9685 du bus y répondent en même temps (pour les commander
-tous d'un coup). On ne s'en sert pas, et le code la désactive.
+The **0x70** address visible in `i2cdetect` is the "*All Call*" address:
+**every** PCA9685 on the bus answers it at the same time (to command them
+all at once). It is not used here, and the code disables it.
 
-### Sur le fil, l'adresse est suivie d'un bit « sens »
+### On the wire, the address is followed by a "direction" bit
 
-Le premier octet d'un message = **7 bits d'adresse + 1 bit qui dit si le
-maître veut écrire (0) ou lire (1)** :
+The first byte of a message = **7 address bits + 1 bit that says whether the
+master wants to write (0) or read (1)**:
 
 ```
-          adresse 0x40 (7 bits)    R/W
+          address 0x40 (7 bits)    R/W
           ┌───────────────────────┬───┐
- écrire : │ 1  0  0  0  0  0  0   │ 0 │ = 0x80
- lire   : │ 1  0  0  0  0  0  0   │ 1 │ = 0x81
+ write:   │ 1  0  0  0  0  0  0   │ 0 │ = 0x80
+ read:    │ 1  0  0  0  0  0  0   │ 1 │ = 0x81
           └───────────────────────┴───┘
 ```
 
-Dans le code on ne manipule jamais ce bit : on donne `0x40` et le noyau Linux
-ajoute le bit de sens selon qu'on appelle `write()` ou `read()`.
+The code never handles this bit: it gives `0x40`, and the Linux kernel adds
+the direction bit depending on whether `write()` or `read()` is called.
 
 ---
 
-## 5. Ce qui passe sur les fils : bits, START, STOP, ACK
+## 5. What travels on the wires: bits, START, STOP, ACK
 
-### Un bit
+### One bit
 
-Le maître fait battre SCL. Pendant que SCL est **haut**, SDA doit rester
-stable : c'est le moment où le bit est lu. SDA ne change que quand SCL est
-**bas**.
+The master toggles SCL. While SCL is **high**, SDA must stay stable: that is
+when the bit is read. SDA only changes while SCL is **low**.
 
 ```
  SCL  ‾‾\__/‾‾\__/‾‾\__/‾‾\__/‾‾
  SDA  ___/‾‾‾‾‾‾\_____/‾‾‾‾‾‾‾‾‾
-          1     1   0    1          (lu pendant chaque « bosse » de SCL)
+          1     1   0    1          (read during each SCL "bump")
 ```
 
-### START et STOP
+### START and STOP
 
-Deux cas spéciaux, qui « violent » volontairement la règle ci-dessus
-(SDA change *pendant* que SCL est haut) — c'est ce qui les rend
-reconnaissables :
+Two special cases, which deliberately "break" the rule above (SDA changes
+*while* SCL is high): this is what makes them recognizable.
 
 ```
               START                        STOP
  SCL  ‾‾‾‾‾‾‾‾‾‾‾‾‾\____ ...      ____/‾‾‾‾‾‾‾‾‾‾‾‾
  SDA  ‾‾‾‾‾‾‾\__________ ...      _________/‾‾‾‾‾‾‾
              ↑                             ↑
-   SDA descend, SCL haut          SDA monte, SCL haut
-   « attention, message ! »       « fin du message »
+   SDA falls, SCL high            SDA rises, SCL high
+   "attention, message!"          "end of message"
 ```
 
-Au repos, les deux lignes sont hautes (grâce aux pull-up).
+At rest, both lines are high (thanks to the pull-ups).
 
-### ACK : ce n'est pas un octet, c'est 1 bit
+### ACK: not a byte, just 1 bit
 
-Chaque octet (8 bits) est suivi d'un **9ᵉ coup d'horloge** réservé à la
-réponse. Pendant ce 9ᵉ coup, le maître relâche SDA, et **celui qui vient de
-recevoir l'octet** tire SDA vers le bas :
+Each byte (8 bits) is followed by a **9th clock pulse** reserved for the
+answer. During this 9th pulse, the master releases SDA, and **whoever just
+received the byte** pulls SDA low:
 
 ```
- coup d'horloge :  1   2   3   4   5   6   7   8 │ 9
- SDA            :  b7  b6  b5  b4  b3  b2  b1  b0 │ 0 = ACK  (« bien reçu »)
-                   ←── envoyés par l'émetteur ──→ │ 1 = NACK (personne n'a répondu,
-                                                  │           ou « stop, ça suffit »)
+ clock pulse    :  1   2   3   4   5   6   7   8 │ 9
+ SDA            :  b7  b6  b5  b4  b3  b2  b1  b0 │ 0 = ACK  ("received")
+                   ←──── sent by the sender ────→ │ 1 = NACK (nobody answered,
+                                                  │           or "stop, enough")
 ```
 
-- Quand le **Pi écrit**, c'est le **PCA9685 qui envoie l'ACK**.
-- Quand le **Pi lit**, c'est le **Pi qui envoie l'ACK** (et un NACK sur le
-  dernier octet pour dire « j'ai fini »).
+- When the **Pi writes**, the **PCA9685 sends the ACK**.
+- When the **Pi reads**, the **Pi sends the ACK** (and a NACK on the last
+  byte to say "I'm done").
 
-Si on appelle une adresse où il n'y a aucune puce, personne ne tire SDA : la
-ligne reste haute = NACK. Le noyau le détecte, `write()` échoue, et notre code
-lève une exception. C'est aussi comme ça que `i2cdetect` trouve les puces : il
-essaie toutes les adresses et note celles qui répondent ACK.
+If an address with no chip behind it is called, nobody pulls SDA: the line
+stays high = NACK. The kernel detects it, `write()` fails, and the code
+throws an exception. This is also how `i2cdetect` finds the chips: it tries
+every address and notes the ones that answer ACK.
 
 ---
 
-## 6. Les messages ne font pas toujours 3 octets
+## 6. Messages are not always 3 bytes long
 
-La longueur dépend de ce qu'on envoie. La règle du PCA9685 (et de la plupart
-des puces à registres) :
+The length depends on what is sent. The PCA9685's rule (and that of most
+register-based chips):
 
-> **Après l'adresse, le 1ᵉʳ octet reçu = le numéro du registre visé.**
-> **Les octets suivants = les valeurs à écrire à partir de ce registre.**
+> **After the address, the 1st byte received = the number of the target register.**
+> **The following bytes = the values to write, starting at that register.**
 
-### Écrire 1 registre : 3 octets
+### Writing 1 register: 3 bytes
 
-`writeRegister(0xFE, 121)` — régler le diviseur de fréquence :
+`writeRegister(0xFE, 121)`: setting the frequency divider:
 
 ```
  START │ 0x80        │ACK│ 0xFE              │ACK│ 0x79 (121)   │ACK│ STOP
-       │ 0x40+écrire │   │ n° de registre    │   │ valeur       │   │
+       │ 0x40+write  │   │ register number   │   │ value        │   │
        │             │   │ (PRE_SCALE)       │   │              │   │
 ```
 
-### Écrire 4 registres d'un coup : 6 octets
+### Writing 4 registers at once: 6 bytes
 
-`setPulseWidth(0, 1558.3)` — une impulsion de 1558 µs sur le canal 0 (le calcul des valeurs
-est expliqué dans [pca9685.md](pca9685.md)) :
+`setPulseWidth(0, 1558.3)`: a 1558 µs pulse on channel 0 (how the values are
+computed is explained in [pca9685.md](pca9685.md)):
 
 ```
  START │ 0x80 │ACK│ 0x06 │ACK│ 0x00 │ACK│ 0x00 │ACK│ 0x3F │ACK│ 0x01 │ACK│ STOP
-       │adr+W │   │ reg  │   │ON_L  │   │ON_H  │   │OFF_L │   │OFF_H │   │
+       │addr+W│   │ reg  │   │ON_L  │   │ON_H  │   │OFF_L │   │OFF_H │   │
 ```
 
-Grâce à l'**auto-increment** (une option du PCA9685 que le code active), la
-puce avance automatiquement d'un registre après chaque octet reçu :
+Thanks to **auto-increment** (a PCA9685 option that the code enables), the
+chip automatically moves to the next register after each byte received:
 
 ```
- octets reçus :  [0x06]  [0x00]  [0x00]  [0x3F]  [0x01]
-                   │        ↓       ↓       ↓       ↓
-                   │      0x06    0x07    0x08    0x09   ← registres écrits
-                   └─ point de départ
+ bytes received:  [0x06]  [0x00]  [0x00]  [0x3F]  [0x01]
+                    │        ↓       ↓       ↓       ↓
+                    │      0x06    0x07    0x08    0x09   ← registers written
+                    └─ starting point
 ```
 
-### Ce que fait notre code, et ce que fait Linux
+### What the code does, and what Linux does
 
 ```
- Notre code :   write(fd, [0x06, 0x00, 0x00, 0x3F, 0x01], 5)
-                          ← on ne fournit QUE le n° de registre et les données
+ The code:      write(fd, [0x06, 0x00, 0x00, 0x3F, 0x01], 5)
+                          ← it only provides the register number and the data
                     │
- Noyau Linux :      ▼  ajoute START, l'octet d'adresse (0x40 + écrire),
-                       vérifie chaque ACK, ajoute STOP
+ Linux kernel:      ▼  adds START, the address byte (0x40 + write),
+                       checks each ACK, adds STOP
                     │
- Contrôleur I2C     ▼  fait basculer électriquement SDA et SCL
- du Pi :
+ The Pi's I2C       ▼  toggles SDA and SCL electrically
+ controller:
 ```
 
-C'est pour ça que, dans `writeRegisters`, le tampon envoyé est simplement :
+This is why, in `writeRegisters`, the buffer sent is simply:
 
 ```
- buffer = [ startReg | valeur 0 | valeur 1 | ... ]
+ buffer = [ startReg | value 0 | value 1 | ... ]
 ```
 
-### Durée d'un message
+### Duration of a message
 
-Le Pi utilise par défaut un bus à **100 kHz** (100 000 coups d'horloge par
-seconde). Un octet = 9 coups (8 bits + ACK). Notre message de 6 octets :
-6 × 9 + START/STOP ≈ 56 coups ≈ **0,56 ms**. Négligeable devant les ~25 ms de
-la détection de visage.
+By default the Pi runs the bus at **100 kHz** (100,000 clock pulses per
+second). One byte = 9 pulses (8 bits + ACK). The 6-byte message above:
+6 × 9 + START/STOP ≈ 56 pulses ≈ **0.56 ms**. Negligible next to the ~25 ms
+of face detection.
 
 ---
 
-## 7. Lire un registre : on envoie le numéro, sans valeur
+## 7. Reading a register: send the number, without a value
 
-Oui : pour lire, on **écrit seulement le numéro du registre** (sans valeur),
-puis on fait une **lecture**, pendant laquelle c'est la puce qui envoie
-l'octet stocké.
+To read, the code **writes only the register number** (no value), then does
+a **read**, during which the chip sends back the stored byte.
 
-`readRegister(0x00)` — lire MODE1 :
+`readRegister(0x00)`: reading MODE1:
 
 ```
- 1) écriture : START │ 0x80 (adr+W) │ACK│ 0x00 (n° registre) │ACK│ STOP
-                       « je vais m'intéresser au registre 0x00 »
+ 1) write: START │ 0x80 (addr+W) │ACK│ 0x00 (register no.) │ACK│ STOP
+                       "I'm interested in register 0x00"
 
- 2) lecture  : START │ 0x81 (adr+R) │ACK│ 0x21 ◄── envoyé par le PCA9685 │NACK│ STOP
-                                          valeur de MODE1      le Pi : « j'ai fini »
+ 2) read : START │ 0x81 (addr+R) │ACK│ 0x21 ◄── sent by the PCA9685 │NACK│ STOP
+                                          value of MODE1       the Pi: "I'm done"
 ```
 
-Dans le code, c'est littéralement un `write()` d'un octet puis un `read()`
-d'un octet.
+In the code, it is literally a one-byte `write()` followed by a one-byte
+`read()`.
 
-> Détail : la norme permet d'enchaîner les deux sans STOP au milieu (un
-> « repeated START »). Le PCA9685 accepte les deux façons ; on utilise la plus
-> simple.
+> Detail: the standard allows chaining both without a STOP in between (a
+> "repeated START"). The PCA9685 accepts both ways; the simplest one is
+> used.
 
 ---
 
-## 8. Côté Linux : `/dev/i2c-1`, `open` et `ioctl`
+## 8. On the Linux side: `/dev/i2c-1`, `open` and `ioctl`
 
-Sous Linux, le bus I2C n° 1 du Pi (broches GPIO2/GPIO3) est représenté par un
-fichier spécial, `/dev/i2c-1`. Ce n'est pas un vrai fichier sur le disque :
-c'est une **porte vers le pilote I2C du noyau**.
+On Linux, the Pi's I2C bus no. 1 (pins GPIO2/GPIO3) is represented by a
+special file, `/dev/i2c-1`. It is not a real file on disk: it is a **door to
+the kernel's I2C driver**.
 
 ```cpp
-fd = open("/dev/i2c-1", O_RDWR);   // 1. ouvrir le bus → on reçoit un numéro (fd)
-ioctl(fd, I2C_SLAVE, 0x40);        // 2. "les prochains read/write sur ce fd
-                                   //     sont pour l'esclave 0x40"
-write(fd, ...);                    // 3. messages vers 0x40
+fd = open("/dev/i2c-1", O_RDWR);   // 1. open the bus → we get a number (fd)
+ioctl(fd, I2C_SLAVE, 0x40);        // 2. "the next read/write calls on this fd
+                                   //     are for slave 0x40"
+write(fd, ...);                    // 3. messages to 0x40
 read(fd, ...);
-close(fd);                         // 4. fermer (fait par le destructeur)
+close(fd);                         // 4. close (done by the destructor)
 ```
 
-`ioctl` (*input/output control*) est un appel système fourre-tout pour
-envoyer des **commandes de réglage** à un périphérique — ici, choisir
-l'esclave.
+`ioctl` (*input/output control*) is a catch-all system call used to send
+**configuration commands** to a device: here, choosing the slave.
 
-### Et avec plusieurs drivers ?
+### And with several drivers?
 
-Deux façons de faire :
+Two ways to do it:
 
-**(a) Un seul `fd`, et on change d'adresse à chaque fois** :
+**(a) A single `fd`, changing the address every time**:
 ```cpp
 ioctl(fd, I2C_SLAVE, 0x40);  write(fd, ...);   // driver 1
 ioctl(fd, I2C_SLAVE, 0x41);  write(fd, ...);   // driver 2
-ioctl(fd, I2C_SLAVE, 0x40);  write(fd, ...);   // driver 1 de nouveau
+ioctl(fd, I2C_SLAVE, 0x40);  write(fd, ...);   // driver 1 again
 ```
-Fonctionne, mais il est facile d'oublier un `ioctl` et d'écrire au mauvais
-driver.
+It works, but it is easy to forget an `ioctl` and write to the wrong driver.
 
-**(b) Un `fd` par driver** — c'est ce que fait notre architecture :
+**(b) One `fd` per driver**: this is what this project does:
 ```cpp
-Pca9685 driver1("/dev/i2c-1", 0x40);   // son propre I2cDevice → son propre fd
-Pca9685 driver2("/dev/i2c-1", 0x41);   // un autre fd, réglé une fois sur 0x41
+Pca9685 driver1("/dev/i2c-1", 0x40);   // its own I2cDevice → its own fd
+Pca9685 driver2("/dev/i2c-1", 0x41);   // another fd, set once to 0x41
 ```
-Chaque objet `I2cDevice` ouvre le bus **pour lui** et fait son `ioctl` **une
-seule fois**, dans son constructeur. Ensuite, impossible de se tromper de
-destinataire : `driver2` parle toujours à 0x41. Les deux `fd` partagent le même
-bus physique ; c'est le noyau qui s'occupe de ne pas mélanger les messages.
+Each `I2cDevice` object opens the bus **for itself** and does its `ioctl`
+**only once**, in its constructor. After that, the recipient cannot be
+mixed up: `driver2` always talks to 0x41. Both `fd`s share the same physical
+bus; the kernel makes sure the messages are not mixed.
 
 ---
 
-## 9. Récapitulatif
+## 9. Summary
 
-| Question | Réponse |
+| Question | Answer |
 |---|---|
-| L'I2C relie quoi ? | Le Pi (maître) et une ou plusieurs puces (esclaves), via SDA + SCL + GND |
-| Plusieurs drivers ? | Oui, sur les mêmes fils, chacun avec une adresse différente (ponts A0–A5) |
-| L'adresse ? | Numéro sur 7 bits au début de chaque message ; seule la puce concernée répond |
-| Taille d'un message ? | Variable : adresse + n° de registre + autant d'octets de données que nécessaire |
-| ACK ? | 1 bit (9ᵉ coup d'horloge) : le récepteur tire SDA à 0 pour dire « reçu » |
-| Lire ? | Écrire le n° de registre seul, puis lire : la puce renvoie la valeur |
-| Qui gère START/STOP/ACK ? | Le noyau Linux ; notre code ne fournit que les octets utiles |
+| What does I2C connect? | The Pi (master) and one or more chips (slaves), through SDA + SCL + GND |
+| Several drivers? | Yes, on the same wires, each with a different address (A0–A5 bridges) |
+| The address? | A 7-bit number at the start of each message; only the matching chip answers |
+| Message size? | Variable: address + register number + as many data bytes as needed |
+| ACK? | 1 bit (9th clock pulse): the receiver pulls SDA to 0 to say "received" |
+| Reading? | Write the register number alone, then read: the chip sends the value back |
+| Who handles START/STOP/ACK? | The Linux kernel; the code only provides the useful bytes |

@@ -1,98 +1,100 @@
-# La boucle principale (`src/main.cpp`)
+# The main loop (`src/main.cpp`)
 
-Ce document explique comment le programme `bigbrother` assemble les modules,
-mesure le temps, s'arrête proprement sur Ctrl+C, et range toujours le bras.
+This document explains how the `bigbrother` program puts the modules
+together, measures time, stops cleanly on Ctrl+C, and always parks the arm.
 
 ---
 
-## 0. Lexique
+## 0. Glossary
 
-| Terme | Ce que c'est concrètement |
+| Term | What it actually is |
 |---|---|
-| **Signal** | Une notification envoyée par le noyau Linux à un processus, qui peut arriver **à n'importe quel moment**. Ctrl+C envoie `SIGINT`, `kill` envoie `SIGTERM`. |
-| **Gestionnaire de signal** (*signal handler*) | La fonction que le noyau appelle à la place du comportement par défaut (« tuer le processus »). |
-| **Async-signal-safe** | « Sûr en contexte de signal » : les rares opérations qu'on a le droit de faire dans un gestionnaire. |
-| **Atomique** (`std::atomic`) | Une variable qu'on peut lire et écrire depuis plusieurs contextes sans risque de lecture « à moitié écrite ». |
-| **`steady_clock`** | Un chronomètre qui ne fait qu'avancer, régulièrement. Pour mesurer des durées. |
-| **Déroulement de pile** (*stack unwinding*) | Quand une exception remonte, C++ détruit un par un les objets locaux des fonctions qu'elle traverse (leurs destructeurs s'exécutent). |
-| **Garde RAII** | Un objet dont le seul rôle est de faire une action dans son destructeur (ici : ranger le bras). |
-| **Mode à blanc** (*dry run*) | Tout fonctionne, sauf l'action réelle : les servos ne bougent pas. |
+| **Signal** | A notification sent by the Linux kernel to a process, which can arrive **at any moment**. Ctrl+C sends `SIGINT`, `kill` sends `SIGTERM`. |
+| **Signal handler** | The function the kernel calls instead of the default behavior ("kill the process"). |
+| **Async-signal-safe** | "Safe in a signal context": the few operations allowed inside a handler. |
+| **Atomic** (`std::atomic`) | A variable that can be read and written from several contexts without the risk of a "half-written" read. |
+| **`steady_clock`** | A stopwatch that only moves forward, steadily. Used to measure durations. |
+| **Stack unwinding** | When an exception travels up, C++ destroys one by one the local objects of the functions it goes through (their destructors run). |
+| **RAII guard** | An object whose only role is to perform an action in its destructor (here: parking the arm). |
+| **Dry run** | Everything works, except the real action: the servos do not move. |
 
 ---
 
-## 1. Le trajet d'une image dans la boucle
+## 1. The journey of an image through the loop
 
 ```
  while (!gStopRequested) {
-     waitForFrame (≤ 200 ms)         ── pas d'image ? on reboucle (et on revérifie le drapeau)
+     waitForFrame (≤ 200 ms)         ── no image? loop again (and check the flag again)
           │
-     now = steady_clock::now()       ── dt = now − image précédente
+     now = steady_clock::now()       ── dt = now − previous image
           │
-     detector.detect(frame)          ── tous les visages          (~24 ms)
+     detector.detect(frame)          ── every face                (~24 ms)
           │
-     tracker.update(faces, now)      ── le visage à suivre, ou rien
+     tracker.update(faces, now)      ── the face to follow, or nothing
           │
-     controller.update(centre, dt, angles actuels)  ── le pas (pan, tilt)
+     controller.update(center, dt, current angles)  ── the (pan, tilt) step
           │
-     arm.moveBy(pas)                 ── servos (ou simulation en --dry-run)
+     arm.moveBy(step)                ── servos (or simulation in --dry-run)
           │
-     status.maybePrint(...)          ── une ligne par seconde
+     status.maybePrint(...)          ── one line per second
+          │
+     display->show(...)              ── only with --display
  }
 ```
 
-Ordre de construction dans `run()` : **logiciel d'abord, matériel ensuite**.
-Si la caméra ou le modèle échoue, le bras n'a pas encore bougé.
+Construction order in `run()`: **software first, hardware last**. If the
+camera or the model fails, the arm has not moved yet.
 
 ---
 
-## 2. Arrêter proprement : les signaux
+## 2. Stopping cleanly: signals
 
-### Le problème
+### The problem
 
-Par défaut, Ctrl+C **tue net** le programme : aucun destructeur ne
-s'exécute. Le bras reste figé, servos sous tension, la caméra n'est pas
-rendue proprement.
+By default, Ctrl+C **kills** the program on the spot: no destructor runs.
+The arm stays frozen, servos powered, and the camera is not released
+properly.
 
-### La solution : un gestionnaire qui lève un drapeau
+### The solution: a handler that raises a flag
 
 ```
- boucle principale                           gestionnaire de signal
- ─────────────────                           ──────────────────────
- while (!gStopRequested) {         Ctrl+C ─▶  gStopRequested = true;   (et c'est tout)
-     image, détection, servos...
+ main loop                                   signal handler
+ ─────────                                   ──────────────
+ while (!gStopRequested) {         Ctrl+C ─▶  gStopRequested = true;   (and that's all)
+     image, detection, servos...
  }
- → sortie normale de la boucle :
-   le bras est rangé, les destructeurs s'exécutent
+ → normal exit from the loop:
+   the arm is parked, the destructors run
 ```
 
-### Pourquoi le gestionnaire ne fait **que** ça
+### Why the handler does **only** that
 
-Le signal interrompt le programme **n'importe où** : au milieu d'un
-`std::cout`, d'une allocation mémoire, d'une écriture I2C… Si le gestionnaire
-refaisait la même chose, il tomberait sur un travail à moitié fini :
+The signal interrupts the program **anywhere**: in the middle of a
+`std::cout`, of a memory allocation, of an I2C write… If the handler did the
+same thing again, it would run into half-finished work:
 
 ```
- thread principal : écrit l'octet 1 du message I2C... ⚡ SIGNAL
- gestionnaire     : écrit un autre message I2C        → le PCA9685 reçoit un mélange
+ main thread : writes byte 1 of the I2C message... ⚡ SIGNAL
+ handler     : writes another I2C message          → the PCA9685 receives a mix
 ```
 
-D'où la règle : dans un gestionnaire, **seulement des opérations
-async-signal-safe**. Écrire dans un `std::atomic<bool>` sans verrou en fait
-partie ; afficher, allouer, prendre un mutex ou parler à l'I2C, non.
+Hence the rule: in a handler, **only async-signal-safe operations**.
+Writing to a lock-free `std::atomic<bool>` is one of them; printing,
+allocating, taking a mutex or talking to I2C are not.
 
-### Pourquoi `std::atomic<bool>` et pas `bool`
+### Why `std::atomic<bool>` and not `bool`
 
-- Avec un `bool` simple, le compilateur peut constater que la boucle ne
-  modifie jamais la variable, et la lire **une seule fois** avant la boucle :
-  le Ctrl+C ne serait jamais vu.
-- Le signal peut être reçu par **n'importe quel thread**, y compris un thread
-  de libcamera. `std::atomic` garantit que l'écriture dans un thread est vue
-  correctement par la lecture dans un autre.
-- `static_assert(std::atomic<bool>::is_always_lock_free)` vérifie **à la
-  compilation** que cette atomique n'utilise pas de verrou caché (sinon elle
-  ne serait pas sûre dans un gestionnaire).
+- With a plain `bool`, the compiler can notice that the loop never modifies
+  the variable, and read it **only once** before the loop: the Ctrl+C would
+  never be seen.
+- The signal can be received by **any thread**, including a libcamera
+  thread. `std::atomic` guarantees that a write in one thread is correctly
+  seen by a read in another one.
+- `static_assert(std::atomic<bool>::is_always_lock_free)` checks **at compile
+  time** that this atomic does not use a hidden lock (otherwise it would not
+  be safe in a handler).
 
-### `sigaction` et `extern "C"`
+### `sigaction` and `extern "C"`
 
 ```cpp
 struct sigaction action {};
@@ -101,26 +103,26 @@ action.sa_handler = onStopSignal;
 ::sigaction(SIGTERM, &action, nullptr);
 ```
 
-- `sigaction` est la fonction POSIX pour installer un gestionnaire. Elle est
-  préférée à `std::signal`, dont le comportement varie selon les systèmes.
-- `extern "C"` : le noyau appelle le gestionnaire comme une fonction C. Ce
-  mot-clé demande au compilateur de la rendre appelable « à la C ».
-- On gère aussi `SIGTERM`, envoyé par `kill` ou par l'arrêt du Pi.
+- `sigaction` is the POSIX function to install a handler. It is preferred
+  over `std::signal`, whose behavior varies between systems.
+- `extern "C"`: the kernel calls the handler like a C function. This keyword
+  asks the compiler to make it callable "the C way".
+- `SIGTERM` is handled too: it is sent by `kill` or when the Pi shuts down.
 
-### Le délai de réaction
+### The reaction time
 
-`waitForFrame(frame, 200ms)` ne bloque jamais plus de 200 ms. Le drapeau est
-donc vérifié au moins 5 fois par seconde : le programme s'arrête en moins de
-0,2 s après Ctrl+C (plus 1 s de rangement du bras).
+`waitForFrame(frame, 200ms)` never blocks for more than 200 ms. The flag is
+therefore checked at least 5 times per second: the program stops less than
+0.2 s after Ctrl+C (plus 1 s to park the arm).
 
 ---
 
-## 3. Mesurer `dt` : `steady_clock`
+## 3. Measuring `dt`: `steady_clock`
 
-| Horloge | Ce qu'elle mesure | Utilisable pour `dt` ? |
+| Clock | What it measures | Usable for `dt`? |
 |---|---|---|
-| `system_clock` | l'heure « murale » ; peut **sauter** (synchronisation NTP au démarrage du Pi, changement d'heure) | non : un saut en arrière donnerait un `dt` négatif |
-| `steady_clock` | un chronomètre qui ne fait qu'avancer | **oui** |
+| `system_clock` | the "wall clock" time; can **jump** (NTP synchronization when the Pi boots, daylight saving time) | no: a jump backwards would give a negative `dt` |
+| `steady_clock` | a stopwatch that only moves forward | **yes** |
 
 ```cpp
 const auto now = Clock::now();
@@ -128,119 +130,120 @@ const double dtS = previous ? std::chrono::duration<double>(now - *previous).cou
 previous = now;
 ```
 
-- `previous` est un `std::optional<Clock::time_point>` : vide pour la
-  première image, qui reçoit `dt = 0` (le contrôleur ne bouge pas).
-- `std::chrono::duration<double>(...)` convertit l'écart en **secondes**,
-  avec décimales (`.count()` donne le nombre).
-- `now` sert aussi d'horodatage pour `FaceTracker` (délai d'oubli de 0,5 s).
+- `previous` is a `std::optional<Clock::time_point>`: empty for the first
+  image, which gets `dt = 0` (the controller does not move).
+- `std::chrono::duration<double>(...)` converts the difference into
+  **seconds**, with decimals (`.count()` gives the number).
+- `now` is also used as the timestamp for `FaceTracker` (0.5 s forget
+  delay).
 
 ---
 
-## 4. Ranger le bras dans tous les cas : la classe `Arm`
+## 4. Always parking the arm: the `Arm` class
 
-Il y a trois façons de sortir de la boucle :
+There are three ways out of the loop:
 
 ```
- 1. fin normale
- 2. Ctrl+C          → la boucle se termine normalement grâce au drapeau
- 3. une exception   → erreur I2C, caméra débranchée...
+ 1. normal end
+ 2. Ctrl+C          → the loop ends normally thanks to the flag
+ 3. an exception    → I2C error, camera unplugged...
 ```
 
-Un `park()` écrit à la fin de `run()` raterait le cas 3. On utilise donc une
-**garde RAII** : `Arm` range le bras **dans son destructeur**, et C++
-garantit que ce destructeur s'exécute dans les trois cas. Pour le cas 3,
-c'est le **déroulement de pile** : l'exception remonte de `run()` vers le
-`catch` de `main()`, et en chemin tous les objets locaux de `run()` sont
-détruits, dont `arm`.
+A `park()` written at the end of `run()` would miss case 3. An **RAII
+guard** is used instead: `Arm` parks the arm **in its destructor**, and C++
+guarantees that this destructor runs in all three cases. For case 3, it is
+**stack unwinding**: the exception travels up from `run()` to `main()`'s
+`catch`, and on the way all the local objects of `run()` are destroyed,
+including `arm`.
 
 ```
  run()  { Camera camera; ... Arm arm; ... throw ... }
                                          │
               exception ─────────────────┘
-              en remontant : ~Arm() (range le bras), ~Controller(), ..., ~Camera()
+              on the way up: ~Arm() (parks the arm), ~Controller(), ..., ~Camera()
                                          │
- main() { try { run(); } catch (...) { affiche l'erreur } }
+ main() { try { run(); } catch (...) { prints the error } }
 ```
 
-Le rangement : centrer, attendre 1 s, endormir le PCA9685 (servos relâchés).
+Parking: center, wait 1 s, put the PCA9685 to sleep (servos released).
 
-### Détails
+### Details
 
-- **Le destructeur ne doit jamais lever d'exception.** S'il le faisait pendant
-  un déroulement de pile, le programme serait arrêté brutalement
-  (`std::terminate`). D'où le `try/catch` dans `~Arm()`, qui affiche juste un
-  avertissement.
-- **`std::optional<Pca9685>` et `emplace()`** : en mode à blanc, on ne veut
-  **aucun** matériel. Les objets sont donc « optionnels ». Comme `Pca9685` et
-  `Servo` ne peuvent être ni copiés ni déplacés, on les construit
-  **directement à l'intérieur** de l'optional avec `emplace(...)`.
-- **L'ordre des membres** : les servos gardent une référence au PCA9685, il
-  est donc déclaré en premier (construit en premier, détruit en dernier).
+- **The destructor must never throw.** If it did during stack unwinding, the
+  program would be stopped abruptly (`std::terminate`). Hence the
+  `try/catch` in `~Arm()`, which only prints a warning.
+- **`std::optional<Pca9685>` and `emplace()`**: in dry-run mode, **no**
+  hardware is wanted. The objects are therefore "optional". As `Pca9685` and
+  `Servo` can be neither copied nor moved, they are built **directly inside**
+  the optional with `emplace(...)`.
+- **Member order**: the servos keep a reference to the PCA9685, so it is
+  declared first (built first, destroyed last).
 
 ---
 
-## 5. Le mode à blanc (`--dry-run`)
+## 5. Dry-run mode (`--dry-run`)
 
 ```bash
 ./build/bigbrother --dry-run
 ```
 
-Toute la chaîne tourne (caméra, détection, suivi, contrôleur), mais
-`Arm` **ne touche pas au matériel** : il n'ouvre même pas `/dev/i2c-1`. Il
-garde des angles **simulés**, en appliquant les mêmes limites que `Servo`.
+The whole chain runs (camera, detection, tracking, controller), but `Arm`
+**does not touch the hardware**: it does not even open `/dev/i2c-1`. It
+keeps **simulated** angles, applying the same limits as `Servo`.
 
-C'est l'outil pour vérifier les signes **sans risque** :
+It is the tool to check the signs **without risk**:
 
 ```
- visage à droite de l'image  → error x positif → pan doit AUGMENTER
- visage en haut de l'image   → error y négatif → tilt doit AUGMENTER
+ face on the right of the image  → error x positive → pan must INCREASE
+ face at the top of the image    → error y negative → tilt must INCREASE
 ```
 
-Attention : en mode à blanc, la caméra ne bouge pas réellement. L'écart ne
-diminue donc jamais, et les angles simulés continuent de grimper jusqu'à la
-butée tant que le visage reste décentré. C'est normal.
+Note: in dry-run mode, the camera does not really move. The error therefore
+never decreases, and the simulated angles keep climbing up to the limit as
+long as the face stays off-center. This is expected.
 
 ---
 
-## 6. La ligne d'état
+## 6. The status line
 
-Une ligne par seconde :
+One line per second:
 
 ```
  31.9 fps | detect 24.3 ms | face error ( +11,  -2) px | pan   +4.2° tilt   -1.0° | tracking
 ```
 
-| Champ | Sens |
+| Field | Meaning |
 |---|---|
-| fps | images traitées par seconde |
-| detect | temps moyen de détection |
-| face error | centre du visage − centre de l'image, en pixels (`none` si pas de visage) |
-| pan / tilt | angles actuels des servos (simulés en `--dry-run`) |
-| mode | `tracking` : suit un visage · `holding` : visage perdu depuis moins de 3 s, immobile · `returning` : retour au centre |
+| fps | images processed per second |
+| detect | average detection time |
+| face error | face center − image center, in pixels (`none` if no face) |
+| pan / tilt | current angles of the servos (simulated in `--dry-run`) |
+| mode | `tracking`: following a face · `coasting`: face just lost, keeps going · `holding`: face lost for less than 3 s, still · `returning`: going back to the center |
 
-Le mode vient de `Controller::mode()`, une `enum class` qui dit ce que le
-contrôleur a fait à la dernière image.
-
----
-
-## 7. La configuration
-
-Tous les réglages (calibration des servos, Kp, caméra…) sont lus **une
-fois** au démarrage dans `config/bigbrother.toml` (voir `docs/config.md`).
-`run()` charge le fichier, affiche les avertissements éventuels, puis passe
-à chaque module **sa** structure : `config.camera` à `Camera`,
-`config.controller` à `Controller`, etc.
+The mode comes from `Controller::mode()`, an `enum class` that says what the
+controller did on the last image.
 
 ---
 
-## 8. Utilisation
+## 7. The configuration
+
+All the settings (servo calibration, Kp, camera…) are read **once** at
+startup from `config/bigbrother.toml` (see `docs/config.md`). `run()` loads
+the file, prints any warnings, then hands each module **its own**
+structure: `config.camera` to `Camera`, `config.controller` to
+`Controller`, etc.
+
+---
+
+## 8. Usage
 
 ```bash
-./build/bigbrother --dry-run   # 1. vérifier les signes, servos immobiles
-./build/bigbrother             # 2. suivi réel (alimentation des servos allumée)
-./build/bigbrother --config autre.toml   # un autre fichier de config
+./build/bigbrother --dry-run   # 1. check the signs, servos still
+./build/bigbrother             # 2. real tracking (servo power supply on)
+./build/bigbrother --config other.toml   # another config file
+./build/bigbrother --display window      # see the camera in a window (ssh -X)
+./build/bigbrother --display web         # ... or in a browser (display.md §7)
 ./build/bigbrother --help
 ```
 
-Ctrl+C pour arrêter : « Stop requested. », puis « Arm parked, servos
-released. »
+Ctrl+C to stop: "Stop requested.", then "Arm parked, servos released."

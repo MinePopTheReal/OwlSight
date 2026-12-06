@@ -1,118 +1,117 @@
-# Détection et suivi de visage (YuNet)
+# Face detection and tracking (YuNet)
 
-Ce document explique comment le programme trouve les visages dans une image
-(`src/vision/face_detector.{hpp,cpp}`), puis comment il choisit celui à suivre
+This document explains how the program finds the faces in an image
+(`src/vision/face_detector.{hpp,cpp}`), then how it picks the one to follow
 (`src/vision/face_tracker.{hpp,cpp}`).
 
 ---
 
-## 0. Lexique
+## 0. Glossary
 
-| Terme | Ce que c'est concrètement |
+| Term | What it actually is |
 |---|---|
-| **Réseau de neurones** | Une énorme formule mathématique : des millions de multiplications-additions dont les coefficients (les **poids**) ont été réglés automatiquement en lui montrant des milliers d'images annotées. Il ne « comprend » rien : il calcule. |
-| **CNN** (réseau convolutif) | Un réseau spécialisé dans les images : il fait glisser de petits filtres sur l'image (bords, coins, puis yeux, nez, puis visages entiers). |
-| **Modèle** | Le fichier qui contient le réseau et ses poids : `model/face_detection_yunet_2023mar.onnx` (232 Ko). |
-| **ONNX** | Un format de fichier standard pour les modèles. OpenCV sait le lire. |
-| **Inférence** | Un passage d'une image dans le réseau, pour obtenir un résultat. Chez nous : ~24 ms. |
-| **fp32 / int8** | La précision des nombres du modèle : flottants 32 bits, ou entiers 8 bits (plus petits, parfois plus rapides). Sur le Pi, même vitesse, donc on garde fp32. |
-| **Candidat** | Une « proposition » de visage faite par le réseau, avant tri. |
-| **Score** (confiance) | Entre 0 et 1 : à quel point le réseau pense que le candidat est un visage. |
-| **Cadre** (*bounding box*) | Le rectangle autour du visage : `x, y` (coin haut-gauche), `largeur, hauteur`. |
-| **Points du visage** (*landmarks*) | 5 points : œil droit, œil gauche, nez, coin droit et coin gauche de la bouche. |
-| **IoU** | *Intersection over Union* : à quel point deux cadres se recouvrent (0 = pas du tout, 1 = identiques). |
-| **NMS** | *Non-Maximum Suppression* : le tri qui supprime les doublons (voir §3). |
-| **Détection** | Trouver les visages dans **une** image. Aucune mémoire. |
-| **Suivi** (*tracking*) | Relier les détections d'une image à l'autre pour rester sur la **même** personne. |
+| **Neural network** | A huge mathematical formula: millions of multiply-adds whose coefficients (the **weights**) were tuned automatically by showing it thousands of annotated images. It does not "understand" anything: it computes. |
+| **CNN** (convolutional network) | A network specialized in images: it slides small filters over the image (edges, corners, then eyes, noses, then whole faces). |
+| **Model** | The file that holds the network and its weights: `model/face_detection_yunet_2023mar.onnx` (232 KB). |
+| **ONNX** | A standard file format for models. OpenCV can read it. |
+| **Inference** | One pass of an image through the network, to get a result. Here: ~24 ms. |
+| **fp32 / int8** | The precision of the model's numbers: 32-bit floats, or 8-bit integers (smaller, sometimes faster). On the Pi, same speed, so fp32 is kept. |
+| **Candidate** | A face "proposal" made by the network, before filtering. |
+| **Score** (confidence) | Between 0 and 1: how strongly the network thinks the candidate is a face. |
+| **Bounding box** | The rectangle around the face: `x, y` (top-left corner), `width, height`. |
+| **Landmarks** | 5 points: right eye, left eye, nose, right and left corners of the mouth. |
+| **IoU** | *Intersection over Union*: how much two boxes overlap (0 = not at all, 1 = identical). |
+| **NMS** | *Non-Maximum Suppression*: the filtering step that removes duplicates (see §3). |
+| **Detection** | Finding the faces in **one** image. No memory. |
+| **Tracking** | Linking detections from one image to the next to stay on the **same** person. |
 
 ---
 
-## 1. Le trajet d'une image
+## 1. The journey of an image
 
 ```
- Camera ──BGR 320×240──▶ FaceDetector ──tous les visages──▶ FaceTracker ──le visage à suivre──▶ (Controller)
-                          (YuNet, sans mémoire)              (avec mémoire)
+ Camera ──BGR 320×240──▶ FaceDetector ──every face──▶ FaceTracker ──the face to follow──▶ (Controller)
+                          (YuNet, no memory)           (with memory)
 ```
 
-Deux classes, deux responsabilités :
-- **`FaceDetector`** répond à « où sont les visages dans cette image ? ».
-  Même image, même réponse.
-- **`FaceTracker`** répond à « lequel est **notre** personne ? ». Il se
-  souvient de l'image précédente.
+Two classes, two responsibilities:
+- **`FaceDetector`** answers "where are the faces in this image?". Same
+  image, same answer.
+- **`FaceTracker`** answers "which one is **our** person?". It remembers the
+  previous image.
 
 ---
 
-## 2. Ce que renvoie YuNet
+## 2. What YuNet returns
 
-Pour chaque visage, OpenCV renvoie une ligne de **15 nombres** (des `float`) :
+For each face, OpenCV returns a row of **15 numbers** (`float`s):
 
 ```
- colonne :  0   1   2   3 │ 4   5 │ 6   7 │ 8   9 │ 10  11 │ 12  13 │ 14
-            x   y   w   h │ œil D │ œil G │  nez  │ bouche │ bouche │ score
-            └── cadre ──┘ │   (x,y) de chaque point du visage        │
+ column  :  0   1   2   3 │ 4   5 │ 6   7 │ 8   9 │ 10  11 │ 12  13 │ 14
+            x   y   w   h │ R eye │ L eye │ nose  │ mouth  │ mouth  │ score
+            └── box ────┘ │   (x,y) of each landmark                 │
 ```
 
-Toutes les lignes forment une matrice `cv::Mat` de N lignes × 15 colonnes.
-Avec 2 visages :
+All the rows form a `cv::Mat` matrix of N rows × 15 columns. With 2 faces:
 
 ```
  ┌──────────────────────────────────────────────────────────────┐
- │ 118  64  71  92 │ 140 101 │ 173 100 │ 157 120 │ ... │ 0.92   │  ← visage 1
- │  12  80  40  51 │  22 101 │  38 100 │  30 112 │ ... │ 0.81   │  ← visage 2
+ │ 118  64  71  92 │ 140 101 │ 173 100 │ 157 120 │ ... │ 0.92   │  ← face 1
+ │  12  80  40  51 │  22 101 │  38 100 │  30 112 │ ... │ 0.81   │  ← face 2
  └──────────────────────────────────────────────────────────────┘
 ```
 
-`parseRow()` transforme chaque ligne en un `Face` lisible : `face.box`,
+`parseRow()` turns each row into a readable `Face`: `face.box`,
 `face.center`, `face.score`, `face.landmarks[Face::Nose]`, etc.
 
-### Le cadre qui déborde
+### The box that overflows
 
-Si un visage est coupé par le bord, YuNet peut renvoyer `x = -12` :
+If a face is cut by the border, YuNet can return `x = -12`:
 
 ```
-      image (320 px de large)
+      image (320 px wide)
   ┌──────────────────────────┐
 ┌─┼──────┐                   │
-│ │ cadre│  ← x = -12 : le cadre sort de l'image
-│ │  ×   │     × = centre du cadre BRUT (encore dans l'image)
+│ │ box  │  ← x = -12: the box goes outside the image
+│ │  ×   │     × = center of the RAW box (still inside the image)
 └─┼──────┘                   │
   └──────────────────────────┘
 ```
 
-- **`box`** est **borné** à l'image, avec `rawBox & imageArea` : en OpenCV,
-  `&` entre deux rectangles donne leur **intersection** (la partie commune).
-  Il sert à dessiner et à comparer les tailles.
-- **`center`** est calculé sur le cadre **brut**. C'est la meilleure
-  estimation du vrai centre du visage : le centre du cadre borné serait
-  décalé vers l'intérieur de l'image, et le bras tournerait moins qu'il ne
-  faut.
+- **`box`** is **clamped** to the image, with `rawBox & imageArea`: in
+  OpenCV, `&` between two rectangles gives their **intersection** (the
+  common part). It is used for drawing and comparing sizes.
+- **`center`** is computed from the **raw** box. It is the best estimate of
+  the real center of the face: the center of the clamped box would be
+  shifted towards the inside of the image, and the arm would turn less than
+  needed.
 
 ---
 
-## 3. Les deux filtres : seuil de score et NMS
+## 3. The two filters: score threshold and NMS
 
-Avant la sortie, le réseau produit des **centaines de candidats**. Deux
-filtres les trient.
+Before the output, the network produces **hundreds of candidates**. Two
+filters sort them.
 
-### Filtre 1 : le seuil de score (0,75)
-
-```
- candidat A : score 0.93  ✔ gardé
- candidat B : score 0.88  ✔ gardé
- candidat C : score 0.41  ✘ jeté (un rideau qui ressemble vaguement à un visage)
-```
-
-Plus le seuil est haut, moins il y a de fausses détections, mais plus on
-risque de rater un vrai visage (de profil, mal éclairé).
-
-### Filtre 2 : la NMS (*Non-Maximum Suppression*)
-
-**Le problème** : le réseau regarde l'image par petits morceaux qui se
-chevauchent. Un même visage est donc vu **plusieurs fois**, avec des cadres
-presque identiques :
+### Filter 1: the score threshold (0.75)
 
 ```
- avant NMS                         après NMS
+ candidate A: score 0.93  ✔ kept
+ candidate B: score 0.88  ✔ kept
+ candidate C: score 0.41  ✘ dropped (a curtain that vaguely looks like a face)
+```
+
+The higher the threshold, the fewer false detections, but the higher the
+risk of missing a real face (in profile, badly lit).
+
+### Filter 2: NMS (*Non-Maximum Suppression*)
+
+**The problem**: the network looks at the image in small overlapping
+pieces. The same face is therefore seen **several times**, with almost
+identical boxes:
+
+```
+ before NMS                        after NMS
  ┌───────────────┐                 ┌───────────────┐
  │ ┌┄┄┄┄┄┄┄┐     │                 │ ┌───────┐     │
  │ ┊┌───────┐    │                 │ │       │     │
@@ -122,118 +121,119 @@ presque identiques :
  │  └─┼──────┘┊   │                 │               │
  │    └┄┄┄┄┄┄┄┘   │                 │               │
  └───────────────┘                 └───────────────┘
- 3 cadres : 0.93, 0.90, 0.86       1 seul cadre : le meilleur
- sur le MÊME visage
+ 3 boxes: 0.93, 0.90, 0.86         a single box: the best one
+ on the SAME face
 ```
 
-Sans NMS, on croirait voir 3 personnes.
+Without NMS, it would look like 3 people.
 
-**Mesurer le recouvrement : l'IoU.**
+**Measuring the overlap: IoU.**
 
 ```
   ┌────────┐
-  │   A  ┌─┼──────┐        IoU = surface de la partie commune
+  │   A  ┌─┼──────┐        IoU = area of the common part
   │      │▓│      │              ─────────────────────────────
-  └──────┼─┘  B   │              surface totale couverte par A et B
+  └──────┼─┘  B   │              total area covered by A and B
          └────────┘
 ```
 
-- deux cadres identiques : IoU = 1 ;
-- deux cadres qui ne se touchent pas : IoU = 0.
+- two identical boxes: IoU = 1;
+- two boxes that do not touch: IoU = 0.
 
-**L'algorithme**, en mots :
-1. trier les candidats du meilleur score au moins bon ;
-2. prendre le meilleur : il est **gardé** ;
-3. supprimer tous ceux qui le recouvrent avec une IoU > **0,3** (ce sont des
-   doublons du même visage) ;
-4. recommencer avec le meilleur restant, jusqu'à épuisement.
+**The algorithm**, in words:
+1. sort the candidates from best to worst score;
+2. take the best one: it is **kept**;
+3. remove every candidate that overlaps it with an IoU > **0.3** (they are
+   duplicates of the same face);
+4. start again with the best remaining one, until none are left.
 
-« Non-Maximum Suppression » veut dire littéralement « supprimer ce qui n'est
-pas le maximum » : dans chaque groupe de cadres qui se chevauchent, seul le
-meilleur score survit.
+"Non-Maximum Suppression" literally means "remove what is not the maximum":
+in each group of overlapping boxes, only the best score survives.
 
-Deux **personnes différentes**, côte à côte, ont des cadres qui se recouvrent
-peu (IoU < 0,3) : elles sont gardées toutes les deux.
+Two **different people**, side by side, have boxes that barely overlap
+(IoU < 0.3): both are kept.
 
 ---
 
-## 4. Le choix du visage à suivre (`FaceTracker`)
+## 4. Choosing the face to follow (`FaceTracker`)
 
-Règle choisie :
+The rule:
 
 ```
- pas encore de visage suivi ?  ──▶  prendre le plus GROS (la personne la plus proche)
- déjà un visage suivi ?        ──▶  prendre celui le plus PROCHE de sa position précédente
+ no face followed yet?     ──▶  take the LARGEST one (the closest person)
+ already following a face? ──▶  take the one NEAREST to its previous position
 ```
 
-Exemple, avec deux personnes et le visage suivi précédemment en `+` :
+Example, with two people and the previously followed face at `+`:
 
 ```
  ┌──────────────────────────────┐
  │                              │
  │   ┌────┐  +          ┌──────┐│
- │   │ P1 │             │  P2  ││   P2 est plus gros, mais P1 est plus près
- │   └────┘             │      ││   de « + » : on reste sur P1.
- │                      └──────┘│   Le bras ne saute pas d'une personne à l'autre.
+ │   │ P1 │             │  P2  ││   P2 is larger, but P1 is closer
+ │   └────┘             │      ││   to "+": the tracker stays on P1.
+ │                      └──────┘│   The arm does not jump from one person to another.
  └──────────────────────────────┘
 ```
 
-### La perte momentanée
+### A momentary loss
 
-Si **aucun** visage n'est vu (clignement, tête tournée, flou), le suivi n'est
-pas oublié tout de suite : il est gardé pendant **`forgetAfter` = 500 ms**.
-Passé ce délai, on repart de zéro (le plus gros visage). On compte en
-**temps**, pas en nombre d'images, pour que le comportement ne dépende pas des
-fps : c'est le défaut de l'ancienne version qu'on veut éviter.
+If **no** face is seen (a blink, a turned head, blur), the tracking is not
+forgotten at once: it is kept for **`forgetAfter` = 500 ms**. After that
+delay, it starts from scratch (the largest face). The delay is counted in
+**time**, not in number of images, so that the behavior does not depend on
+the fps: this was a flaw of the old version.
 
-### Détails C++
+### C++ details
 
-- `std::optional<Face>` : « un `Face`, ou rien ». `update()` renvoie
-  `std::nullopt` quand il n'y a pas de visage. On teste avec `if (tracked)`,
-  et on lit avec `*tracked` ou `tracked->center`.
-- `std::ranges::min_element(faces, {}, projection)` : renvoie l'élément pour
-  lequel la **projection** (une lambda qui calcule une valeur par visage) est
-  la plus petite. Ici, la projection est la distance à la position précédente.
-  Le `{}` du milieu veut dire « comparer avec `<` normal ».
-- **La distance au carré** : on compare `dx² + dy²` sans prendre la racine
-  carrée. Si `a² < b²`, alors `a < b` (pour des distances positives). On
-  économise un calcul inutile.
+- `std::optional<Face>`: "a `Face`, or nothing". `update()` returns
+  `std::nullopt` when there is no face. It is tested with `if (tracked)`,
+  and read with `*tracked` or `tracked->center`.
+- `std::ranges::min_element(faces, {}, projection)`: returns the element for
+  which the **projection** (a lambda that computes one value per face) is
+  the smallest. Here, the projection is the distance to the previous
+  position. The `{}` in the middle means "compare with the normal `<`".
+- **The squared distance**: `dx² + dy²` is compared without taking the
+  square root. If `a² < b²`, then `a < b` (for positive distances). It saves
+  a useless computation.
 
 ---
 
-## 5. Les réglages (`FaceDetectorConfig`, `FaceTrackerConfig`)
+## 5. The settings (`FaceDetectorConfig`, `FaceTrackerConfig`)
 
-| Réglage | Valeur | Effet |
+| Setting | Value | Effect |
 |---|---|---|
-| `modelPath` | `model/face_detection_yunet_2023mar.onnx` | relatif : lancer depuis la racine du dépôt |
-| `scoreThreshold` | 0.75 | confiance minimale |
-| `nmsThreshold` | 0.3 | IoU au-delà de laquelle deux cadres sont des doublons |
-| `threads` | 4 | cœurs du Pi utilisés par le réseau (réglage **global** à OpenCV) |
-| `forgetAfter` | 500 ms | durée de perte avant d'oublier la personne suivie |
+| `modelPath` | `model/face_detection_yunet_2023mar.onnx` | relative: run from the repository root |
+| `scoreThreshold` | 0.75 | minimum confidence |
+| `nmsThreshold` | 0.3 | IoU above which two boxes are duplicates |
+| `threads` | 4 | Pi cores used by the network (a **global** OpenCV setting) |
+| `forgetAfter` | 500 ms | loss duration before forgetting the followed person |
 
-Ils iront dans le fichier TOML.
+These are the code's default values. They are set in the `[detector]` and
+`[tracker]` sections of `config/bigbrother.toml` (see [config.md](config.md)).
 
-La taille d'entrée du réseau s'adapte toute seule à l'image reçue :
-`setInputSize()` n'est appelé que si la taille **change**, car c'est une
-opération coûteuse.
+The network's input size adapts by itself to the image it receives:
+`setInputSize()` is only called when the size **changes**, because it is a
+costly operation.
 
 ---
 
-## 6. Tester
+## 6. Testing
 
 ```bash
-./build/face_test            # 10 s, image annotée dans build/face_test.jpg
-./build/face_test 20 moi.jpg # 20 s, autre fichier
+./build/face_test            # 10 s, annotated image in build/face_test.jpg
+./build/face_test 20 me.jpg  # 20 s, another file
 ```
 
-Une ligne par seconde :
+One line per second:
 
 ```
  31.9 fps | detect 24.2 ms | 1 face(s) | tracked center (171,118) error ( +11,  -2) score 0.91
 ```
 
-- **error** est l'écart entre le centre du visage et le centre de l'image (en
-  pixels), c'est-à-dire exactement ce que le futur contrôleur devra annuler.
-  `+x` = visage à droite, `+y` = visage **en bas** (en image, y descend).
-- Dans l'image enregistrée : le visage suivi est en **vert**, les autres en
-  **gris**, et une **croix rouge** marque le centre de l'image.
+- **error** is the difference between the center of the face and the center
+  of the image (in pixels), i.e. exactly what the controller has to cancel
+  out. `+x` = face on the right, `+y` = face **lower** (in an image, y goes
+  down).
+- In the saved image: the followed face is **green**, the others **gray**,
+  and a **red cross** marks the center of the image.

@@ -1,457 +1,524 @@
-# Le contrôleur : de l'écart en pixels au mouvement des servos
+# The controller: from a pixel error to servo motion
 
-Ce document explique comment le programme décide **de combien tourner le
-bras** à chaque image (`src/control/controller.{hpp,cpp}`) : la boucle
-fermée, P/I/D, le rôle de `dt`, et les compléments (lissage, zone morte,
-limite de vitesse, retour au centre).
+This document explains how the program decides **how much to turn the arm**
+on each image (`src/control/controller.{hpp,cpp}`): the closed loop, P/I/D,
+the role of `dt`, and the extras (smoothing, dead zone, speed limit, return
+to the center).
 
 ---
 
-## 0. Lexique
+## 0. Glossary
 
-| Terme | Ce que c'est concrètement |
+| Term | What it actually is |
 |---|---|
-| **Écart** (*erreur*) | La distance entre là où on est et là où on veut être. Ici : centre du visage − centre de l'image. Le but du contrôleur : le ramener à 0. |
-| **Consigne** | La valeur visée. Ici : écart = 0 (visage au centre). |
-| **Boucle fermée** | Le résultat de chaque action est re-mesuré et influence l'action suivante (contraire : boucle ouverte, on agit « à l'aveugle »). |
-| **Gain** (Kp) | Le réglage d'agressivité : combien on corrige pour un écart donné. |
-| **Oscillation** | Le bras dépasse la cible, revient, redépasse… (≠ oscillateur du PCA9685, voir `pca9685.md`). |
-| **`dt`** | Le temps écoulé depuis l'image précédente, en secondes (~0,031 s à 32 fps). |
-| **Champ de vision** (FOV) | L'angle total que voit la caméra : ~53,5° en largeur, ~41,4° en hauteur pour l'OV5647. |
-| **Retard** (latence) | Le temps entre l'instant où l'image est prise et l'instant où le servo a fini de bouger en réaction (~70 ms). |
-| **Lissage** (filtre passe-bas) | Une moyenne glissante qui gomme les petites variations rapides (le tremblement du cadre). |
-| **Constante de temps** (τ, « tau ») | Le temps de réaction d'un filtre : il rattrape ~63 % d'un changement en τ secondes. |
-| **Zone morte** | Une plage d'écart trop petite pour qu'on réagisse. |
-| **Saturation** | Limiter une valeur à un maximum (vitesse max, angle max). |
-| **Pas** | La petite rotation appliquée pour **cette** image : `moveBy(pas)`. |
+| **Error** | The distance between where we are and where we want to be. Here: face center − image center. The controller's goal: bring it back to 0. |
+| **Setpoint** | The target value. Here: error = 0 (face in the center). |
+| **Closed loop** | The result of each action is measured again and influences the next action (the opposite: open loop, acting "blind"). |
+| **Gain** (Kp) | The aggressiveness setting: how much to correct for a given error. |
+| **Oscillation** | The arm overshoots the target, comes back, overshoots again… (≠ the PCA9685's oscillator, see `pca9685.md`). |
+| **`dt`** | The time elapsed since the previous image, in seconds (~0.031 s at 32 fps). |
+| **Field of view** (FOV) | The total angle the camera sees: ~53.5° wide, ~41.4° high for the OV5647. |
+| **Delay** (latency) | The time between the moment the image is taken and the moment the servo has finished moving in response (~70 ms). |
+| **Smoothing** (low-pass filter) | A running average that erases small, fast variations (the jitter of the box). |
+| **Time constant** (τ, "tau") | A filter's reaction time: it catches up ~63 % of a change in τ seconds. |
+| **Dead zone** | A range of errors too small to react to. |
+| **Saturation** | Limiting a value to a maximum (max speed, max angle). |
+| **Step** | The small rotation applied for **this** image: `moveBy(step)`. |
 
 ---
 
-## 1. Le problème : une boucle fermée
+## 1. The problem: a closed loop
 
-À chaque image, on mesure l'écart :
+On each image, the error is measured:
 
 ```
  ┌───────────────────────────┐
- │             +      ●      │   + = centre de l'image (160, 120)
- │             ◄──────►      │   ● = centre du visage  (200, 120)
- │             écart = +40 px│
+ │             +      ●      │   + = image center (160, 120)
+ │             ◄──────►      │   ● = face center  (200, 120)
+ │             error = +40 px│
  └───────────────────────────┘
 ```
 
-Comme la caméra est **sur** le bras, chaque mouvement change l'écart de
-l'image suivante :
+Since the camera is **on** the arm, every move changes the error of the
+next image:
 
 ```
-   ┌──▶ caméra ──▶ détecteur ──▶ écart ──▶ CONTRÔLEUR ──▶ servos ──┐
-   │                                                                │
-   └──────────── le bras bouge, la caméra aussi, l'écart change ◀───┘
+   ┌──▶ camera ──▶ detector ──▶ error ──▶ CONTROLLER ──▶ servos ──┐
+   │                                                               │
+   └──────────── the arm moves, the camera too, the error changes ◀┘
 ```
 
-C'est pour ça que la commande est **incrémentale** : on ne calcule pas
-« l'angle absolu où il faut être », mais « de combien tourner encore »,
-image après image, jusqu'à ce que l'écart soit nul.
+This is why the command is **incremental**: the controller does not compute
+"the absolute angle to be at", but "how much further to turn", image after
+image, until the error is zero.
 
 ---
 
-## 2. De pixels à degrés
+## 2. From pixels to degrees
 
-Le servo parle en degrés, la caméra en pixels. Le facteur de conversion
-vient du **champ de vision** :
+The servo speaks in degrees, the camera in pixels. The conversion factor
+comes from the **field of view**:
 
 ```
-         ╲      53,5°      ╱
-          ╲               ╱        320 pixels se partagent 53,5° :
-           ╲             ╱         53,5 / 320 ≈ 0,167 °/px  (horizontal)
-            ╲           ╱          41,4 / 240 ≈ 0,173 °/px  (vertical)
+         ╲      53.5°      ╱
+          ╲               ╱        320 pixels share 53.5°:
+           ╲             ╱         53.5 / 320 ≈ 0.167 °/px  (horizontal)
+            ╲           ╱          41.4 / 240 ≈ 0.173 °/px  (vertical)
              ╲         ╱
               ╲  cam  ╱
 ```
 
-Exemple : +40 px × 0,167 ≈ **+6,7°**. Il faudrait tourner le pan de 6,7°
-vers la droite pour centrer le visage.
+Example: +40 px × 0.167 ≈ **+6.7°**. The pan would have to turn 6.7° to the
+right to center the face.
 
-**Cette conversion ne dépend pas de la distance** : un visage proche ou
-lointain, décalé de 40 px, est toujours à 6,7° de l'axe de la caméra. C'est
-pourquoi on a **supprimé** le « gain qui baisse quand le visage est gros » de
-l'ancienne version : il n'a plus de raison d'être une fois qu'on raisonne en
-degrés.
+**This conversion does not depend on the distance**: a face, near or far,
+shifted by 40 px, is always 6.7° away from the camera's axis. This is why
+the "gain that decreases when the face is large" of the old Python version
+is not needed: it has no reason to exist once the reasoning is done in
+degrees.
 
-(C'est une approximation linéaire : en toute rigueur, la relation passe par
-une tangente, mais l'erreur est faible sur 53° et la boucle fermée corrige de
-toute façon.)
+(It is a linear approximation: strictly speaking, the relation goes through
+a tangent, but the error is small over 53°, and the closed loop corrects it
+anyway.)
 
-**Les signes** : en image, **x va vers la droite** et **y va vers le bas**.
-Nos servos : pan positif = droite, tilt positif = **haut**. Donc :
+**The signs**: in an image, **x goes right** and **y goes down**. The
+servos: positive pan = right, positive tilt = **up**. So:
 
 ```
- pas pan  ∝ + écart x      (visage à droite → tourner à droite)
- pas tilt ∝ − écart y      (visage en bas, y > 0 → tilt négatif = descendre)
+ pan step  ∝ + error x      (face on the right → turn right)
+ tilt step ∝ − error y      (face lower, y > 0 → negative tilt = go down)
 ```
 
 ---
 
-## 3. P, I, D : trois façons de réagir
+## 3. P, I, D: three ways to react
 
-Un **PID** additionne trois réactions à l'écart. Analogie : garder une
-voiture au milieu de sa voie.
+A **PID** adds up three reactions to the error. Analogy: keeping a car in
+the middle of its lane.
 
-### P — Proportionnel : « plus je suis loin, plus je corrige fort »
+### P — Proportional: "the further I am, the harder I correct"
 
-On tourne le volant proportionnellement à l'écart :
-
-```
- vitesse de rotation = Kp × écart
-```
+The steering wheel is turned in proportion to the error:
 
 ```
- Kp trop faible          Kp bien réglé           Kp trop fort
- (mou, lent)             (rapide, sans dépasser) (oscille)
+ rotation speed = Kp × error
+```
 
- écart                   écart                   écart
+```
+ Kp too low              Kp well tuned           Kp too high
+ (sluggish, slow)        (fast, no overshoot)    (oscillates)
+
+ error                   error                   error
   │╲                      │╲                      │╲    ╱╲
   │ ╲                     │ ╲                     │ ╲  ╱  ╲  ╱‾╲
   │  ╲___                 │  ╲                    │──╲╱────╲╱───── 0
   │      ‾‾‾‾‾───── 0     │   ╲____________ 0     │
-  └──────────── temps     └──────────── temps     └──────────── temps
+  └──────────── time      └──────────── time      └──────────── time
 ```
 
-### I — Intégral : « ça fait longtemps que je suis à côté, je corrige plus »
+### I — Integral: "I've been off for a while, I correct more"
 
-On **cumule** l'écart au fil du temps. Si un petit écart persiste, le cumul
-grossit et pousse de plus en plus fort.
+The error is **accumulated** over time. If a small error persists, the sum
+grows and pushes harder and harder.
 
-- Utile pour suivre quelqu'un qui **marche régulièrement** : le P seul reste
-  toujours un peu en retard, l'I rattraperait ce retard.
-- Risque : l'**emballement** (*windup*). Si le servo est en butée, l'écart ne
-  peut pas diminuer, le cumul grossit sans fin, et quand la personne revient,
-  le bras dépasse largement la cible.
+- Useful to follow someone **walking steadily**: P alone always stays a bit
+  behind, I would catch up this lag.
+- Risk: **windup**. If the servo is at its stop, the error cannot decrease,
+  the sum grows forever, and when the person comes back, the arm overshoots
+  the target by far.
 
-### D — Dérivé : « l'écart diminue vite, je freine avant d'arriver »
+### D — Derivative: "the error is shrinking fast, I brake before arriving"
 
-On réagit à la **vitesse de variation** de l'écart. Ça amortit les
-oscillations, comme un amortisseur de voiture.
+It reacts to the **rate of change** of the error. It damps oscillations,
+like a car's shock absorber.
 
-- Risque : il amplifie le **bruit**. Le cadre de YuNet tremble de 1 à 2 px
-  d'une image à l'autre ; le D verrait ces petits sauts comme des variations
-  très rapides et donnerait des à-coups.
+- Risk: it amplifies **noise**. YuNet's box jitters by 1 to 2 px from one
+  image to the next; D would see these small jumps as very fast changes and
+  produce jerks.
 
-### Notre choix : P seul
+### What this project uses: P only
 
-Simple, prévisible, suffisant pour commencer. On ajoutera un D seulement si
-on observe des oscillations, et un I seulement si le suivi d'une personne en
-mouvement est trop en retard.
+Simple, predictable, and enough in practice. A D term would only be useful
+in case of oscillations, and an I term only if following a moving person
+remained too far behind (§10).
 
 ---
 
-## 4. Pourquoi `dt` est indispensable
+## 4. Why `dt` is essential
 
-L'ancienne version appliquait une correction fixe **par image** :
-
-```
- à 30 fps : 30 corrections par seconde
- à 60 fps : 60 corrections par seconde  → 2× plus agressif !
-```
-
-Le comportement changeait donc avec la lumière (rappel : 32 fps dans le noir,
-jusqu'à ~58 fps en pleine lumière). Le bras pouvait se mettre à osciller
-juste parce qu'on avait allumé la lampe.
-
-La nouvelle version calcule une **vitesse** (en °/s), puis la multiplie par
-`dt` :
+The old version applied a fixed correction **per image**:
 
 ```
- pas = Kp × écart_en_degrés × dt
+ at 30 fps: 30 corrections per second
+ at 60 fps: 60 corrections per second  → 2× more aggressive!
+```
+
+The behavior therefore changed with the light (32 fps in the dark, up to
+~58 fps in full light). The arm could start oscillating just because a lamp
+was switched on.
+
+This version computes a **speed** (in °/s), then multiplies it by `dt`:
+
+```
+ step = Kp × error_in_degrees × dt
 ```
 
 ```
- 30 fps :  ██ ██ ██ ██ ██ ██        pas moyens, peu nombreux
- 60 fps :  █ █ █ █ █ █ █ █ █ █ █ █  pas 2× plus petits, 2× plus nombreux
-           └────── 1 seconde ─────┘
-           → même mouvement total par seconde
+ 30 fps:  ██ ██ ██ ██ ██ ██        medium steps, fewer of them
+ 60 fps:  █ █ █ █ █ █ █ █ █ █ █ █  steps 2× smaller, 2× more of them
+          └────── 1 second ──────┘
+          → same total motion per second
 ```
 
-### Exemple chiffré
+### A worked example
 
-Kp = 3 /s, écart = 6,7°, dt = 1/32 s :
-
-```
- pas = 3 × 6,7 × 0,031 ≈ 0,63°
-```
-
-À l'image suivante, l'écart est un peu plus petit, donc le pas aussi, et
-ainsi de suite : le bras **ralentit en approchant**, sans à-coup.
-
-### Comprendre Kp = 3 /s
-
-`1 / Kp` ≈ le temps pour rattraper **63 %** de l'écart restant :
+Kp = 3 /s, error = 6.7°, dt = 1/32 s:
 
 ```
- 1/3 s  → 63 % rattrapé
+ step = 3 × 6.7 × 0.031 ≈ 0.63°
+```
+
+On the next image, the error is a bit smaller, so the step too, and so on:
+the arm **slows down as it gets closer**, without jerks.
+
+### Understanding Kp = 3 /s
+
+`1 / Kp` ≈ the time to catch up **63 %** of the remaining error:
+
+```
+ 1/3 s  → 63 % caught up
  2/3 s  → 86 %
  1 s    → 95 %
 ```
 
-### La limite : le retard
+### The limit: the delay
 
-L'image a toujours **~70 ms de retard** (capture + 24 ms de détection +
-temps de déplacement du servo). Le bras réagit donc à une situation déjà
-passée. Si Kp est trop grand, il corrige « dans le passé », dépasse la
-cible, et oscille. Règle pratique :
+The image is always **~70 ms late** (capture + 24 ms of detection + servo
+travel time). The arm therefore reacts to a situation that is already in the
+past. If Kp is too large, it corrects "in the past", overshoots the target,
+and oscillates. A common rule of thumb:
 
 ```
- Kp × retard < ~0,3   →   Kp < 0,3 / 0,07 ≈ 4 /s
+ Kp × delay < ~0.3   →   Kp < 0.3 / 0.07 ≈ 4 /s
 ```
 
-D'où Kp = 3 /s au départ, avec un peu de marge. **Cette règle s'est révélée
-trop prudente** : voir §10.
+This rule would give Kp ≈ 3 /s. **It turns out to be too cautious**: see
+§10.
 
-### Le garde-fou sur `dt`
+### The safeguard on `dt`
 
-Si une image arrive très en retard (un « hoquet » d'une seconde), `dt`
-serait énorme et donnerait un seul grand saut. Le contrôleur plafonne donc
-`dt` à **0,1 s** (`kMaxDtS`) : il fait comme si seulement 0,1 s s'était
-écoulée.
+If an image arrives very late (a one-second "hiccup"), `dt` would be huge
+and would give a single big jump. The controller therefore caps `dt` at
+**0.1 s** (`kMaxDtS`): it acts as if only 0.1 s had passed.
 
 ---
 
-## 5. La chaîne complète
+## 5. The complete chain
+
+With the code's default values:
 
 ```
- écart (px)
-   │  × degrés par pixel, signe inversé pour le tilt
+ error (px)
+   │  × degrees per pixel, sign flipped for tilt
    ▼
- écart (°)
-   │  lissage (τ = 0,1 s)
+ error (°)
+   │  smoothing (τ = 0.04 s)
    ▼
- écart lissé (°)
-   │  zone morte douce (1,5°)
+ smoothed error (°)
+   │  soft dead zone (1°)
    ▼
- écart utile (°)
-   │  × Kp (3 /s)
+ useful error (°)
+   │  × Kp (6 /s)
    ▼
- vitesse (°/s)
-   │  limite ±90 °/s
+ speed (°/s)
+   │  limit ±90 °/s
    ▼
- vitesse limitée (°/s)
+ limited speed (°/s)
    │  × dt
    ▼
- pas (°)  ──▶  Servo::moveBy(pas)  (qui borne encore aux limites mécaniques)
+ step (°)  ──▶  Servo::moveBy(step)  (which still clamps to the mechanical limits)
 ```
 
-Chaque axe (pan, tilt) suit cette chaîne indépendamment.
+Each axis (pan, tilt) goes through this chain independently.
 
-### Le lissage (filtre passe-bas exponentiel)
+### Smoothing (exponential low-pass filter)
 
-À chaque image, l'écart lissé fait **une partie du chemin** vers la nouvelle
-mesure :
-
-```
- lissé ← lissé + α × (mesure − lissé)        avec   α = 1 − e^(−dt / τ)
-```
-
-- α entre 0 et 1 : la fraction du chemin parcourue à cette image ;
-- `dt` petit (60 fps) → α petit ; `dt` grand (30 fps) → α plus grand. Le
-  lissage est donc **le même par seconde**, quel que soit le nombre d'images.
-  C'est la même idée que `pas = vitesse × dt`, appliquée au filtre.
-- τ = 0,1 s, à 32 fps : α ≈ 0,27. Chaque mesure ne compte que pour 27 %, ce
-  qui gomme le tremblement du cadre.
+On each image, the smoothed error goes **part of the way** towards the new
+measurement:
 
 ```
- mesure brute :   ╱╲╱‾╲╱╲_╱‾╲╱‾╲      (le cadre tremble)
- écart lissé  :   ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾      (courbe calme)
+ smoothed ← smoothed + α × (measurement − smoothed)     with   α = 1 − e^(−dt / τ)
 ```
 
-Le prix : un peu de **retard en plus**. τ trop grand → le bras réagit
-mollement et en retard (risque d'oscillation, cf. §4).
-
-Quand le visage est perdu, le lissage est **remis à zéro** : la première
-mesure après le retour est prise telle quelle, au lieu d'être mélangée à une
-vieille valeur qui n'a plus de sens.
-
-### La zone morte douce
-
-Sans zone morte, le bras « frétille » sans fin autour du centre à cause du
-tremblement du cadre. Avec une zone morte **dure** (on coupe net), il y a un
-saut brutal au passage du seuil. Avec une zone morte **douce**, on retire la
-zone à l'écart :
+- α between 0 and 1: the fraction of the way covered on this image;
+- small `dt` (60 fps) → small α; large `dt` (30 fps) → larger α. The
+  smoothing is therefore **the same per second**, whatever the number of
+  images. It is the same idea as `step = speed × dt`, applied to the filter.
+- τ = 0.04 s, at 32 fps: α ≈ 0.54. Each measurement only counts for about
+  half, which erases the box's jitter.
 
 ```
- zone dure                          zone douce (la nôtre)
- sortie                             sortie
+ raw measurement:   ╱╲╱‾╲╱╲_╱‾╲╱‾╲      (the box jitters)
+ smoothed error :   ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾      (calm curve)
+```
+
+The price: a bit **more delay**. Too large a τ → the arm reacts sluggishly
+and late (risk of oscillation, see §4 and §10).
+
+When the face is lost, the smoothing is **reset**: the first measurement
+after it comes back is taken as is, instead of being mixed with an old value
+that no longer makes sense.
+
+### The soft dead zone
+
+Without a dead zone, the arm "fidgets" endlessly around the center because
+of the box's jitter. With a **hard** dead zone (cut off sharply), there is a
+sudden jump when crossing the threshold. With a **soft** dead zone, the zone
+is subtracted from the error:
+
+```
+ hard zone                          soft zone (the one used here)
+ output                             output
    │      ╱                           │        ╱
    │     ╱                            │       ╱
-   │    │  ← saut de 1,5°             │      ╱   ← démarre de 0, sans saut
- ──┼────┘────── écart               ──┼─────╱────── écart
-   │  1,5°                            │  1,5°
+   │    │  ← 1° jump                  │      ╱   ← starts from 0, no jump
+ ──┼────┘────── error               ──┼─────╱────── error
+   │   1°                             │   1°
 ```
 
-**Conséquence normale** : le bras s'arrête dès que l'écart passe sous
-1,5° (~9 px). Le visage n'est donc pas parfaitement au centre, mais à
-**moins de 1,5°** du centre. C'est le prix de la stabilité. On peut réduire
-la zone si c'est gênant.
+**Expected consequence**: the arm stops as soon as the error drops below 1°
+(~6 px). The face is therefore not perfectly centered, but **less than 1°**
+from the center. That is the price of stability. The zone can be reduced if
+it is a problem.
 
-### La limite de vitesse
+### The speed limit
 
-Si le visage apparaît au bord de l'image (écart ~27°), le P demanderait
-3 × 27 ≈ 80 °/s. La limite de **90 °/s** empêche des mouvements plus brusques
-si on augmente Kp plus tard. Les limites d'**angle** (butées mécaniques), elles,
-restent gérées par `Servo`.
+If the face appears at the edge of the image (error ~27°), P would ask for
+6 × 27 ≈ 160 °/s. The **90 °/s** limit prevents such sudden moves. The
+**angle** limits (mechanical stops) are still handled by `Servo`.
 
 ---
 
-## 6. Quand le visage est perdu
+## 6. When the face is lost
 
 ```
- visage vu ── perdu ─────────────────────── 3 s ──────────────────────▶
-              │                              │
-              │ immobile                     │ retour doux au centre
-              │ (la personne a peut-être     │ (20 °/s, jusqu'à 0°)
-              │  juste cligné / tourné la    │
-              │  tête)                       │
+ face seen ── lost ─── 0.2 s ──────────────── 3 s ──────────────────────▶
+              │          │                      │
+              │ coasting │ still                │ gentle return to the center
+              │ (§11)    │ (the person may have │ (20 °/s, down to 0°)
+              │          │  just blinked or     │
+              │          │  turned their head)  │
 ```
 
-Deux délais différents, à ne pas confondre :
+Two different delays, not to be confused:
 
-| Délai | Qui | Effet |
+| Delay | Who | Effect |
 |---|---|---|
-| 0,5 s | `FaceTracker` (`forgetAfter`) | oublie **quelle personne** il suivait |
-| 3 s | `Controller` (`returnHomeAfterS`) | ramène le **bras** au centre |
+| 0.5 s | `FaceTracker` (`forgetAfter`) | forgets **which person** it was following |
+| 3 s | `Controller` (`returnHomeAfterS`) | brings the **arm** back to the center |
 
-Pour le retour au centre, le contrôleur a besoin de savoir où sont les
-servos : c'est pour ça que `update()` reçoit les angles actuels (`current`).
+To return to the center, the controller needs to know where the servos are:
+this is why `update()` receives the current angles (`current`).
 
 ---
 
-## 7. Le code
+## 7. The code
 
-### Un contrôleur « pur calcul »
+### A "pure computation" controller
 
 ```cpp
 PanTilt update(std::optional<cv::Point2f> faceCenter, double dtS, PanTilt current);
 ```
 
-- **Entrée** : le centre du visage suivi (ou rien), `dt`, les angles actuels.
-- **Sortie** : le pas à appliquer sur chaque axe, par exemple `{+0.63, -0.2}`.
-- Il **ne touche jamais aux servos** : c'est la boucle principale qui fait
+- **Input**: the center of the followed face (or nothing), `dt`, the
+  current angles.
+- **Output**: the step to apply on each axis, for example `{+0.63, -0.2}`.
+- It **never touches the servos**: the main loop does
   `pan.moveBy(step.panDeg)`.
 
-Avantages :
-- testable sans matériel (on lui donne des chiffres, on regarde les chiffres) ;
-- possible de faire un mode « à blanc » qui affiche les commandes sans bouger ;
-- le contrôleur ne dépend pas de `bigbrother_hardware`. Il a sa propre
-  bibliothèque CMake, `bigbrother_control`, qui ne dépend que d'OpenCV
-  (pour `cv::Point2f` et `cv::Size`).
+Benefits:
+- testable without hardware (give it numbers, look at the numbers);
+- makes a "dry-run" mode possible, which prints the commands without
+  moving;
+- the controller does not depend on `bigbrother_hardware`. It has its own
+  CMake library, `bigbrother_control`, which only depends on OpenCV (for
+  `cv::Point2f` and `cv::Size`).
 
-### Détails C++
+### C++ details
 
-- **`PanTilt`** : une petite `struct` de deux `double`, utilisée à la fois
-  pour les angles actuels et pour les pas. `return {};` renvoie un `PanTilt`
-  à zéro (« ne bouge pas »).
-- **`std::optional<PanTilt> smoothedError_`** : vide = « pas d'historique »
-  (première image, ou visage perdu). Évite un `bool` séparé qui pourrait se
-  désynchroniser.
-- **La lambda `axisStep`** : la même suite d'opérations (zone morte, Kp,
-  limite, × dt) pour les deux axes, écrite une seule fois. `[&]` signifie
-  qu'elle a accès, par référence, aux variables autour (`config_`, `dtS`).
-- **`std::clamp(v, min, max)`** : borne une valeur ; utilisé pour la limite
-  de vitesse et pour le retour au centre (« avancer vers 0, d'au plus
-  `maxStep` »).
-- **`std::exp`** : l'exponentielle, pour calculer α.
-- La validation dans le constructeur refuse les réglages absurdes (FOV nul,
-  gain négatif…) avec `std::invalid_argument`, comme les autres modules.
+- **`PanTilt`**: a small `struct` of two `double`s, used both for the
+  current angles and for the steps. `return {};` returns a zero `PanTilt`
+  ("don't move").
+- **`std::optional<PanTilt> smoothedError_`**: empty = "no history" (first
+  image, or face lost). It avoids a separate `bool` that could get out of
+  sync.
+- **The `axisStep` lambda**: the same sequence of operations (dead zone, Kp,
+  limit, × dt) for both axes, written only once. `[&]` means it has access,
+  by reference, to the surrounding variables (`config_`, `dtS`).
+- **`std::clamp(v, min, max)`**: bounds a value; used for the speed limit
+  and for the return to the center ("move towards 0, by at most
+  `maxStep`").
+- **`std::exp`**: the exponential, to compute α.
+- The validation in the constructor refuses absurd settings (zero FOV,
+  negative gain…) with `std::invalid_argument`, like the other modules.
 
 ---
 
-## 8. Simulation de vérification
+## 8. Verification by simulation
 
-Une simulation jetable (hors du dépôt) place un visage **immobile** à 10° à
-droite et 5° en haut, et fait tourner le contrôleur à 30 puis 60 fps :
+A throwaway simulation (outside the repository) places a **still** face 10°
+to the right and 5° up, and runs the controller at 30 then 60 fps (with
+Kp = 3, τ = 0.1 s, dead zone 1.5°):
 
 ```
  fps 30: t=0.23 pan=5.04 | t=0.47 pan=7.46 | t=0.70 pan=8.28 | t=0.93 pan=8.48 | ... pan=8.51
  fps 60: t=0.25 pan=5.28 | t=0.50 pan=7.64 | t=0.75 pan=8.34 | t=1.00 pan=8.50 | ... pan=8.51
 ```
 
-- **30 et 60 fps donnent la même trajectoire** : c'est l'effet de `dt`.
-- Le bras s'arrête à **8,5°** (et non 10°) : c'est la **zone morte** de 1,5°.
-- Visage perdu : immobile pendant 3 s, puis retour au centre (8,5° à
-  20 °/s ≈ 0,4 s).
+- **30 and 60 fps give the same trajectory**: that is the effect of `dt`.
+- The arm stops at **8.5°** (not 10°): that is the 1.5° **dead zone**.
+- Face lost: still for 3 s, then back to the center (8.5° at 20 °/s ≈
+  0.4 s).
 
 ---
 
-## 9. Les réglages (`ControllerConfig`)
+## 9. The settings (`ControllerConfig`)
 
-| Réglage | Valeur | Effet si on l'augmente |
+| Setting | Value | Effect when increased |
 |---|---|---|
-| `horizontalFovDeg` / `verticalFovDeg` | 53,5 / 41,4 | convertit plus de degrés par pixel (à mesurer si le suivi est imprécis) |
-| `gainPerSecond` (Kp) | 6 /s (au départ 3) | suit mieux une cible qui bouge, mais dépasse plus la cible |
-| `smoothingTimeS` (τ) | 0,04 s (au départ 0,1) | plus calme, mais plus en retard, et dépassements plus forts |
-| `deadZoneDeg` | 1° (au départ 1,5) | plus stable, mais centrage moins précis |
-| `maxSpeedDegPerS` | 90 °/s | mouvements plus brusques autorisés |
-| `returnHomeAfterS` | 3 s | attend plus longtemps avant de revenir au centre |
-| `returnHomeSpeedDegPerS` | 20 °/s | retour au centre plus rapide |
+| `horizontalFovDeg` / `verticalFovDeg` | 53.5 / 41.4 | converts more degrees per pixel (to be measured if tracking is imprecise) |
+| `gainPerSecond` (Kp) | 6 /s | follows a moving target better, but overshoots more |
+| `smoothingTimeS` (τ) | 0.04 s | calmer, but more delay, and larger overshoots |
+| `deadZoneDeg` | 1° | more stable, but less precise centering |
+| `maxSpeedDegPerS` | 90 °/s | allows more sudden moves |
+| `returnHomeAfterS` | 3 s | waits longer before returning to the center |
+| `returnHomeSpeedDegPerS` | 20 °/s | faster return to the center |
 
-Ils iront dans le fichier TOML.
+These are the code's default values. They are set in the `[controller]`
+section of `config/bigbrother.toml` (see [config.md](config.md)).
 
 ---
 
-## 10. Premier essai sur le vrai bras : « beaucoup trop mou »
+## 10. Tuning Kp and the smoothing on the real arm
 
-Les valeurs du départ (Kp = 3, τ = 0,1 s, zone morte 1,5°) étaient trop
-prudentes. Une simulation **avec retard** (l'image montre la position du bras
-d'il y a 2 images) explique pourquoi.
+Values that are too cautious (for example Kp = 3, τ = 0.1 s, dead zone 1.5°)
+give a "sluggish" arm that follows badly. A simulation **with delay** (the
+image shows the arm's position from 2 images ago) explains why.
 
-### Le P seul traîne derrière une cible qui bouge
+### P alone lags behind a moving target
 
-Pour un visage qui se déplace à vitesse constante, le bras finit par aller à
-la même vitesse, mais **avec un retard constant** :
-
-```
- retard ≈ vitesse du visage / Kp   (+ la zone morte)
-```
-
-Logique : pour tourner à 20 °/s, le P a besoin d'un écart de 20 / Kp degrés.
-Sans écart, pas de mouvement.
+For a face moving at constant speed, the arm ends up moving at the same
+speed, but **with a constant lag**:
 
 ```
- visage à 20 °/s :   Kp = 3, τ = 0,1  →  6,3° de retard (38 px)
-                     Kp = 6, τ = 0,04 →  2,5° de retard (15 px)
-                     Kp = 8, τ = 0,04 →  1,6° de retard (10 px)
+ lag ≈ face speed / Kp   (+ the dead zone)
 ```
 
-C'est ce « bras qui traîne » qui donne l'impression de mollesse.
-
-### Mais trop de Kp fait dépasser la cible
-
-Saut brusque de 15° (visage qui apparaît sur le côté) :
+It makes sense: to turn at 20 °/s, P needs an error of 20 / Kp degrees. No
+error, no motion.
 
 ```
- Kp = 3, τ = 0,1   →  dépasse de 0,7°
- Kp = 6, τ = 0,1   →  dépasse de 4,9°    ← le lissage aggrave tout
- Kp = 6, τ = 0,04  →  dépasse de 1,9°
- Kp = 8, τ = 0,04  →  dépasse de 3,6°
+ face at 20 °/s:   Kp = 3, τ = 0.1  →  6.3° of lag (38 px)
+                   Kp = 6, τ = 0.04 →  2.5° of lag (15 px)
+                   Kp = 8, τ = 0.04 →  1.6° of lag (10 px)
 ```
 
-Le **lissage est lui-même un retard** : avec τ = 0,1 s, il en ajoute plus que
-la caméra et la détection réunies. En le réduisant à 0,04 s, on peut monter
-Kp sans trop dépasser.
+This "arm that drags behind" is what feels sluggish.
 
-### Pourquoi la règle « Kp × retard < 0,3 » était trop prudente
+### But too much Kp overshoots the target
 
-Elle vise un bras qui ne dépasse **jamais**. En acceptant un petit
-dépassement, la limite d'oscillation réelle est bien plus haute (plusieurs
-dizaines de /s pour ~70 ms de retard). Le vrai compromis est donc :
+A sudden 15° jump (a face appearing on the side):
 
 ```
- Kp faible : traîne derrière une cible en mouvement
- Kp fort   : dépasse la cible sur un mouvement brusque, puis oscille
+ Kp = 3, τ = 0.1   →  overshoots by 0.7°
+ Kp = 6, τ = 0.1   →  overshoots by 4.9°    ← smoothing makes everything worse
+ Kp = 6, τ = 0.04  →  overshoots by 1.9°
+ Kp = 8, τ = 0.04  →  overshoots by 3.6°
 ```
 
-### Nouveaux réglages
+**Smoothing is itself a delay**: with τ = 0.1 s, it adds more than the
+camera and the detection together. Reducing it to 0.04 s makes it possible
+to raise Kp without overshooting too much.
 
-**Kp = 6 /s, τ = 0,04 s, zone morte 1°** : environ 2,5× moins de retard,
-pour un dépassement modéré. Si c'est encore mou, essayer Kp = 8. Si le bras
-traîne toujours sur une personne qui marche alors qu'un Kp plus fort le fait
-osciller, c'est le moment d'ajouter un terme **I** (§3), qui sert
-exactement à rattraper ce retard constant.
+### Why the "Kp × delay < 0.3" rule was too cautious
+
+It aims for an arm that **never** overshoots. Accepting a small overshoot,
+the real oscillation limit is much higher (several tens of /s for ~70 ms of
+delay). The real trade-off is therefore:
+
+```
+ low Kp : drags behind a moving target
+ high Kp: overshoots on sudden moves, then oscillates
+```
+
+### Chosen settings
+
+**Kp = 6 /s, τ = 0.04 s, dead zone 1°** (the code's default values): about
+2.5× less lag than with Kp = 3, for a moderate overshoot. The
+`config/bigbrother.toml` file raises Kp further (8 to 10): the arm is more
+responsive, at the cost of a slightly more visible overshoot. If the arm
+still drags behind a walking person while a higher Kp makes it oscillate, it
+is time to add an **I** term (§3), which is precisely meant to catch up this
+constant lag.
+
+---
+
+## 11. Sudden moves: motion blur
+
+Typical symptom: on a sudden move, the arm follows at first, loses the face
+(although it stays in the frame), then finds it again when the person stops.
+With more light, it follows almost all the time.
+
+### The cause: motion blur
+
+An image is not taken in an instant: the sensor gathers light during the
+**exposure time**. In a dark room, the camera lengthens it (up to ~30 ms) to
+get enough light. A face that moves during that time is **smeared**: YuNet
+no longer recognizes it (score < 0.75).
+
+The arm makes it worse: when it turns fast, **the whole image** moves during
+the exposure. Hence a vicious circle:
+
+```
+ the person moves → the arm speeds up → blurred image → face lost → the arm stops dead
+   → the person moves away from the center → ... → stops → sharp image → found again
+```
+
+### The fix: coasting (`coast_time_s`)
+
+When the face is lost **while tracking**, the controller switches to
+**`coasting`** mode: it keeps the last computed speed and decreases it
+linearly down to 0 over `coast_time_s` (0.2 s by default), instead of
+stopping dead.
+
+```
+ speed
+   │ tracking    lost
+   │ ──────────┐╲
+   │           │  ╲   coasting: decreases down to 0
+   │           │    ╲
+   └───────────┴──────╲──────── holding ────── returning (after 3 s)
+               0     0.2 s
+```
+
+The person usually keeps going in the same direction: the arm catches up,
+the image becomes sharp again, and the face is found again **on the way**.
+
+The complete timeline of a loss:
+
+| Time since the loss | Mode | Arm |
+|---|---|---|
+| 0 → 0.2 s | `coasting` | keeps going, slowing down |
+| 0.2 → 3 s | `holding` | still |
+| > 3 s | `returning` | goes back to the center |
+
+In the code, `trackStep()` remembers the commanded speed (`lastSpeed_`), and
+`coastStep()` multiplies it by `1 − t / coast_time_s`. Once the coasting is
+over, `lastSpeed_` is reset to zero so that it can never resume later.
+
+Simulation (face at 40 °/s, 2 images out of 5 missed): lag after 1 s of
+**4.0°** without coasting, **2.5°** with 0.2 s of coasting.
+
+Risk: if the person **stops dead** right when the face is lost, the arm
+overshoots them a bit for 0.2 s, then comes back. `coast_time_s = 0`
+disables coasting.

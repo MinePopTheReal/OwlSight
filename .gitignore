@@ -1,11 +1,5 @@
-__pycache__/
-test.py
-test_manager.py
-.venv/
-.mypy_cache/
-
-# Old Python version, kept temporarily as reference (to be deleted)
-legacy_python/
-
 # CMake build output
 build/
+
+docs/fr/
+README.fr.md
