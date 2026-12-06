@@ -52,7 +52,7 @@ Controller::Controller(const ControllerConfig& config, cv::Size imageSize)
     }
     if (config.gainPerSecond < 0.0 || config.smoothingTimeS < 0.0 || config.deadZoneDeg < 0.0
         || config.maxSpeedDegPerS <= 0.0 || config.returnHomeAfterS < 0.0
-        || config.returnHomeSpeedDegPerS < 0.0) {
+        || config.returnHomeSpeedDegPerS < 0.0 || config.coastTimeS < 0.0) {
         throw std::invalid_argument("controller: gains, times and speeds must not be negative");
     }
 }
@@ -74,6 +74,13 @@ PanTilt Controller::update(std::optional<cv::Point2f> faceCenter, double dtS, Pa
     // face comes back.
     smoothedError_.reset();
     timeWithoutFaceS_ += dtS;
+    if (timeWithoutFaceS_ < config_.coastTimeS) {
+        // Just lost (blur?): the person is most likely still moving the same
+        // way, so keep going instead of stopping and losing them for good.
+        mode_ = Mode::Coasting;
+        return coastStep(dtS);
+    }
+    lastSpeed_ = {}; // coasting is over: never resume it later
     if (timeWithoutFaceS_ < config_.returnHomeAfterS) {
         mode_ = Mode::Holding;
         return {}; // short loss: hold still, the person is probably still there
@@ -86,6 +93,7 @@ void Controller::reset()
 {
     smoothedError_.reset();
     timeWithoutFaceS_ = 0.0;
+    lastSpeed_ = {};
     mode_ = Mode::Holding;
 }
 
@@ -110,16 +118,35 @@ PanTilt Controller::trackStep(cv::Point2f faceCenter, double dtS)
         smoothedError_->tiltDeg += alpha * (error.tiltDeg - smoothedError_->tiltDeg);
     }
 
-    // 3. Dead zone, 4. P law (speed = Kp * error), 5. speed limit, then
-    //    speed * dt = step for this image.
-    const auto axisStep = [&](double errorDeg) {
+    // 3. Dead zone, 4. P law (speed = Kp * error), 5. speed limit.
+    const auto axisSpeed = [&](double errorDeg) {
         const double speed = config_.gainPerSecond * applyDeadZone(errorDeg, config_.deadZoneDeg);
-        const double limited = std::clamp(speed, -config_.maxSpeedDegPerS, config_.maxSpeedDegPerS);
-        return limited * dtS;
+        return std::clamp(speed, -config_.maxSpeedDegPerS, config_.maxSpeedDegPerS);
     };
+    lastSpeed_ = {
+        .panDeg = axisSpeed(smoothedError_->panDeg),
+        .tiltDeg = axisSpeed(smoothedError_->tiltDeg),
+    };
+
+    // 6. speed * dt = step for this image.
+    return {.panDeg = lastSpeed_.panDeg * dtS, .tiltDeg = lastSpeed_.tiltDeg * dtS};
+}
+
+PanTilt Controller::coastStep(double dtS) const
+{
+    // The speed decreases linearly from lastSpeed_ (at the loss) to 0 (at
+    // coastTimeS):
+    //
+    //   speed
+    //     │╲
+    //     │  ╲
+    //     │    ╲
+    //     └──────╲───── time since the loss
+    //            coastTimeS
+    const double remaining = 1.0 - timeWithoutFaceS_ / config_.coastTimeS;
     return {
-        .panDeg = axisStep(smoothedError_->panDeg),
-        .tiltDeg = axisStep(smoothedError_->tiltDeg),
+        .panDeg = lastSpeed_.panDeg * remaining * dtS,
+        .tiltDeg = lastSpeed_.tiltDeg * remaining * dtS,
     };
 }
 

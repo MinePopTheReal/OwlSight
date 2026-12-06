@@ -54,13 +54,20 @@ gain = 10.0                      # Kp (1/s): higher = follows faster, but oversh
 smoothing_s = 0.03             # filter on the face position: higher = calmer but more delay
 dead_zone_deg = 2.0             # errors below this are ignored (stops jitter around the center)
 max_speed_deg_per_s = 90.0      # rotation speed limit while tracking
+coast_time_s = 0.2              # face lost while moving (blur): keep going this long, slowing down (0 = stop at once)
 return_home_after_s = 3.0       # face lost this long -> go back to the center...
 return_home_speed_deg_per_s = 60.0  # ...at this speed
 horizontal_fov_deg = 53.5       # camera field of view (OV5647 datasheet)
 vertical_fov_deg = 41.4
 
-# --- Display (only with --display, through `ssh -X`) -------------------------
+# --- Display (only with --display window|web) --------------------------------
 
 [display]
 max_fps = 0                     # images shown per second; 0 = every image (smoothest)
 scale = 1.0                     # window size = 320x240 * scale (2 = 4x more network data)
+
+# Web stream only (--display web): open http://localhost:<web_port> in a browser
+web_port = 8080
+web_allow_network = false       # false: only through an SSH tunnel (ssh -L 8080:localhost:8080 <pi>)
+                                # true: any device on the local network, NO password
+jpeg_quality = 80               # 1..100: higher = nicer image, more network data

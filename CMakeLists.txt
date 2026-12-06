@@ -26,6 +26,9 @@ find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs objdetect dnn h
 # libcamera ships no CMake package, only a pkg-config file (libcamera.pc).
 # pkg-config is a small tool that answers "which compiler/linker flags does
 # this library need?"; CMake can ask it and wrap the answer in a target.
+# The system thread library (pthread on Linux), for std::thread/std::jthread.
+find_package(Threads REQUIRED)
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LIBCAMERA REQUIRED IMPORTED_TARGET libcamera)
 
@@ -60,7 +63,7 @@ target_include_directories(bigbrother_vision PUBLIC src)
 # just forward-declares its types), so users do not need it.
 target_link_libraries(bigbrother_vision
     PUBLIC ${OpenCV_LIBS}
-    PRIVATE PkgConfig::LIBCAMERA
+    PRIVATE PkgConfig::LIBCAMERA Threads::Threads
 )
 target_compile_options(bigbrother_vision PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -75,15 +78,20 @@ target_link_libraries(bigbrother_control PUBLIC ${OpenCV_LIBS})
 target_compile_options(bigbrother_control PRIVATE -Wall -Wextra -Wpedantic)
 
 # --- Display library ---------------------------------------------------------
-# Optional image display (X11 window through `ssh -X`) and overlay drawing.
+# Optional image display (X11 window through `ssh -X`, or MJPEG web stream)
+# and overlay drawing.
 add_library(bigbrother_display STATIC
+    src/display/mjpeg_display.cpp
     src/display/overlay.cpp
     src/display/window_display.cpp
 )
 
 target_include_directories(bigbrother_display PUBLIC src)
 # PUBLIC vision: overlay.hpp uses the Face structure.
-target_link_libraries(bigbrother_display PUBLIC bigbrother_vision ${OpenCV_LIBS})
+target_link_libraries(bigbrother_display
+    PUBLIC bigbrother_vision ${OpenCV_LIBS}
+    PRIVATE Threads::Threads
+)
 target_compile_options(bigbrother_display PRIVATE -Wall -Wextra -Wpedantic)
 
 # --- Config library ----------------------------------------------------------

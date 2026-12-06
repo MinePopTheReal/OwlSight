@@ -12,10 +12,20 @@ struct DisplayConfig {
     // Shown size = image size * scale. Over SSH X11 forwarding the enlarged
     // image is what travels on the network: scale 2 = 4x more data.
     double scale = 1.0;
+
+    // --- Web stream only (--display web) ---
+    // TCP port of the small web server: http://<host>:<port>
+    int webPort = 8080;
+    // false: only reachable from the Pi itself, i.e. through an SSH tunnel
+    //        (ssh -L 8080:localhost:8080 <pi>) -> nobody else can watch.
+    // true:  reachable by any device on the local network (no password!).
+    bool webAllowNetwork = false;
+    // JPEG compression quality, 1..100: higher = nicer but heavier images.
+    int jpegQuality = 80;
 };
 
 // Interface ("abstract class") of every way to show the camera images:
-// an X11 window today, maybe an MJPEG web stream later. The main loop only
+// an X11 window (WindowDisplay) or an MJPEG web stream (MjpegDisplay). The main loop only
 // knows this interface, so the actual kind of display can change without
 // touching the loop.
 class Display {

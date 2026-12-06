@@ -30,6 +30,11 @@ struct ControllerConfig {
     // Maximum rotation speed of each axis while tracking.
     double maxSpeedDegPerS = 90.0;
 
+    // Face lost while tracking (often a motion-blurred image): keep going
+    // with the last speed, slowing down linearly to 0 over this time, instead
+    // of stopping dead. 0 = stop at once.
+    double coastTimeS = 0.2;
+
     // When no face has been seen for this long, slowly return to the center.
     double returnHomeAfterS = 3.0;
     double returnHomeSpeedDegPerS = 20.0;
@@ -45,6 +50,7 @@ public:
     // What the controller did at the last update().
     enum class Mode {
         Tracking,  // a face is visible: following it
+        Coasting,  // face just lost: continuing on the last speed, slowing down
         Holding,   // face lost for a short time: not moving
         Returning, // face lost for long: going back to the center
     };
@@ -73,6 +79,7 @@ public:
 
 private:
     PanTilt trackStep(cv::Point2f faceCenter, double dtS);
+    PanTilt coastStep(double dtS) const;
     PanTilt returnHomeStep(double dtS, PanTilt current) const;
 
     ControllerConfig config_;
@@ -82,6 +89,7 @@ private:
 
     std::optional<PanTilt> smoothedError_; // filtered error in degrees (empty = no history)
     double timeWithoutFaceS_ = 0.0;
+    PanTilt lastSpeed_;   // deg/s commanded at the last tracking step (for coasting)
     Mode mode_ = Mode::Holding;
 };
 

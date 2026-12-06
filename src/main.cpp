@@ -7,13 +7,15 @@
 //     ./build/bigbrother                      track for real
 //     ./build/bigbrother --dry-run            everything runs, but the servos never move
 //     ./build/bigbrother --config <file>      another config (default: config/bigbrother.toml)
-//     ./build/bigbrother --display            also show the camera in a window (needs `ssh -X`)
+//     ./build/bigbrother --display window     also show the camera in a window (needs `ssh -X`)
+//     ./build/bigbrother --display web        ...or stream it to a web browser
 //
 // Ctrl+C (or `kill`, or q / Esc in the window) stops cleanly: the arm goes back to the center and the
 // servos are released.
 
 #include "config/config.hpp"
 #include "control/controller.hpp"
+#include "display/mjpeg_display.hpp"
 #include "display/overlay.hpp"
 #include "display/window_display.hpp"
 #include "hardware/pca9685.hpp"
@@ -164,6 +166,8 @@ std::string_view modeName(Controller::Mode mode)
     switch (mode) {
     case Controller::Mode::Tracking:
         return "tracking";
+    case Controller::Mode::Coasting:
+        return "coasting";
     case Controller::Mode::Holding:
         return "holding";
     case Controller::Mode::Returning:
@@ -224,14 +228,30 @@ private:
 
 void printUsage(const char* program)
 {
-    std::cout << "Usage: " << program << " [--config <file>] [--dry-run] [--display]\n"
+    std::cout << "Usage: " << program << " [--config <file>] [--dry-run] [--display window|web]\n"
               << "  --config <file>  configuration file (default: " << kDefaultConfigPath << ")\n"
               << "  --dry-run        run the whole pipeline without moving the servos\n"
-              << "  --display        show the camera in a window (connect with `ssh -X`;\n"
-              << "                   q or Esc in the window quits)\n";
+              << "  --display window show the camera in a window (connect with `ssh -X`;\n"
+              << "                   q or Esc in the window quits)\n"
+              << "  --display web    stream the camera to a web browser ([display] in the config)\n";
 }
 
-int run(const std::string& configPath, bool dryRun, bool showDisplay)
+enum class DisplayKind { None, Window, Web };
+
+// Tells the user how to open the web stream.
+void printWebAccess(const DisplayConfig& config)
+{
+    if (config.webAllowNetwork) {
+        std::cout << std::format("Web stream: http://<this Pi's IP>:{}  (find the IP with `hostname -I`;\n"
+                                 "            anyone on the local network can watch)\n", config.webPort);
+    } else {
+        std::cout << std::format("Web stream (local only). On your computer, open a tunnel:\n"
+                                 "    ssh -N -L {0}:localhost:{0} <user>@<pi>\n"
+                                 "then browse to http://localhost:{0}\n", config.webPort);
+    }
+}
+
+int run(const std::string& configPath, bool dryRun, DisplayKind displayKind)
 {
     installStopHandler();
 
@@ -253,8 +273,11 @@ int run(const std::string& configPath, bool dryRun, bool showDisplay)
     // Optional display, seen only through the Display interface. Empty
     // pointer = headless (the default).
     std::unique_ptr<Display> display;
-    if (showDisplay) {
+    if (displayKind == DisplayKind::Window) {
         display = std::make_unique<WindowDisplay>(config.display);
+    } else if (displayKind == DisplayKind::Web) {
+        display = std::make_unique<MjpegDisplay>(config.display);
+        printWebAccess(config.display);
     }
     // Minimum time between two images shown (0 = show every image).
     const auto displayPeriod = config.display.maxFps > 0.0
@@ -266,7 +289,8 @@ int run(const std::string& configPath, bool dryRun, bool showDisplay)
 
     Arm arm(config, dryRun); // from here on, the arm is parked whatever happens
     std::cout << (dryRun ? "Dry run: the servos will NOT move.\n" : "Tracking started.\n")
-              << (display ? "Press Ctrl+C, or q / Esc in the window, to stop.\n" : "Press Ctrl+C to stop.\n");
+              << (displayKind == DisplayKind::Window ? "Press Ctrl+C, or q / Esc in the window, to stop.\n"
+                                                     : "Press Ctrl+C to stop.\n");
 
     StatusPrinter status;
     cv::Mat frame;
@@ -311,9 +335,10 @@ int run(const std::string& configPath, bool dryRun, bool showDisplay)
                 .faces = faces,
                 .tracked = face,
                 .deadZoneHalfSize = controller.deadZonePixels(),
-                .status = std::format("{:.0f} fps  {}  pan {:+.1f}  tilt {:+.1f}{}", smoothedFps,
+                // Short enough to fit in 320 pixels.
+                .status = std::format("{:.0f} fps  {}  pan {:+.0f}  tilt {:+.0f}{}", smoothedFps,
                                       modeName(controller.mode()), angles.panDeg, angles.tiltDeg,
-                                      dryRun ? "  (dry run)" : ""),
+                                      dryRun ? "  dry" : ""),
             });
             display->show(annotated);
             status.addDisplay(std::chrono::duration<double, std::milli>(Clock::now() - displayNow).count());
@@ -334,14 +359,22 @@ int run(const std::string& configPath, bool dryRun, bool showDisplay)
 int main(int argc, char* argv[])
 {
     bool dryRun = false;
-    bool showDisplay = false;
+    DisplayKind displayKind = DisplayKind::None;
     std::string configPath = kDefaultConfigPath;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--dry-run") {
             dryRun = true;
         } else if (arg == "--display") {
-            showDisplay = true;
+            const std::string_view kind = (i + 1 < argc) ? std::string_view(argv[++i]) : "";
+            if (kind == "window") {
+                displayKind = DisplayKind::Window;
+            } else if (kind == "web") {
+                displayKind = DisplayKind::Web;
+            } else {
+                std::cerr << "--display needs 'window' or 'web'\n";
+                return 1;
+            }
         } else if (arg == "--config") {
             if (i + 1 >= argc) {
                 std::cerr << "--config needs a file name\n";
@@ -359,7 +392,7 @@ int main(int argc, char* argv[])
     }
 
     try {
-        return run(configPath, dryRun, showDisplay);
+        return run(configPath, dryRun, displayKind);
     } catch (const std::exception& e) {
         // By the time we get here, `arm` (if it existed) was already
         // destroyed during stack unwinding, so the arm is parked.

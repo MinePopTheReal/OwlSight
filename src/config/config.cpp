@@ -243,6 +243,7 @@ LoadedConfig loadConfig(const std::string& path)
         s.read("smoothing_s", c.smoothingTimeS);
         s.read("dead_zone_deg", c.deadZoneDeg);
         s.read("max_speed_deg_per_s", c.maxSpeedDegPerS);
+        s.read("coast_time_s", c.coastTimeS);
         s.read("return_home_after_s", c.returnHomeAfterS);
         s.read("return_home_speed_deg_per_s", c.returnHomeSpeedDegPerS);
         s.read("horizontal_fov_deg", c.horizontalFovDeg);
@@ -254,9 +255,17 @@ LoadedConfig loadConfig(const std::string& path)
         SectionReader& s = section(subTable(root, "display", "display", path), "display");
         s.read("max_fps", config.display.maxFps);
         s.read("scale", config.display.scale);
-        if (config.display.maxFps < 0.0 || config.display.scale <= 0.0) {
+        s.read("web_port", config.display.webPort);
+        s.read("web_allow_network", config.display.webAllowNetwork);
+        s.read("jpeg_quality", config.display.jpegQuality);
+        const DisplayConfig& d = config.display;
+        if (d.maxFps < 0.0 || d.scale <= 0.0) {
             throw std::runtime_error(std::format(
                 "{}: [display]: max_fps must be >= 0 and scale > 0", path));
+        }
+        if (d.webPort < 1 || d.webPort > 65535 || d.jpegQuality < 1 || d.jpegQuality > 100) {
+            throw std::runtime_error(std::format(
+                "{}: [display]: web_port must be 1-65535 and jpeg_quality 1-100", path));
         }
     }
 
