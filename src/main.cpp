@@ -1,14 +1,14 @@
-// BigBrother: follows a human face with the camera-carrying arm.
+// OwlSight: follows a human face with the camera-carrying arm.
 //
 //   camera -> face detector -> face tracker -> controller -> servos
 //
 // Run from the repo root (the model path is relative to it), with the servo
 // power supply ON:
-//     ./build/bigbrother                      track for real
-//     ./build/bigbrother --dry-run            everything runs, but the servos never move
-//     ./build/bigbrother --config <file>      another config (default: config/bigbrother.toml)
-//     ./build/bigbrother --display window     also show the camera in a window (needs `ssh -X`)
-//     ./build/bigbrother --display web        ...or stream it to a web browser
+//     ./build/owlsight                      track for real
+//     ./build/owlsight --dry-run            everything runs, but the servos never move
+//     ./build/owlsight --config <file>      another config (default: config/owlsight.toml)
+//     ./build/owlsight --display window     also show the camera in a window (needs `ssh -X`)
+//     ./build/owlsight --display web        ...or stream it to a web browser
 //
 // Ctrl+C (or `kill`, or q / Esc in the window) stops cleanly: the arm goes back to the center and the
 // servos are released.
@@ -40,7 +40,7 @@
 #include <signal.h> // sigaction (POSIX)
 
 using namespace std::chrono_literals;
-using namespace bigbrother;
+using namespace owlsight;
 using Clock = std::chrono::steady_clock;
 
 namespace {

@@ -4,7 +4,7 @@
 #include <span>
 #include <string>
 
-namespace bigbrother {
+namespace owlsight {
 
 // One device (slave) on a Linux I2C bus, e.g. the PCA9685 at 0x40 on
 // /dev/i2c-1. Owns the file descriptor (RAII): opened in the constructor,
@@ -33,4 +33,4 @@ private:
     std::uint8_t address_;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

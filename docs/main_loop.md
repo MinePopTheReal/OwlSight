@@ -1,6 +1,6 @@
 # The main loop (`src/main.cpp`)
 
-This document explains how the `bigbrother` program puts the modules
+This document explains how the `owlsight` program puts the modules
 together, measures time, stops cleanly on Ctrl+C, and always parks the arm.
 
 ---
@@ -184,7 +184,7 @@ Parking: center, wait 1 s, put the PCA9685 to sleep (servos released).
 ## 5. Dry-run mode (`--dry-run`)
 
 ```bash
-./build/bigbrother --dry-run
+./build/owlsight --dry-run
 ```
 
 The whole chain runs (camera, detection, tracking, controller), but `Arm`
@@ -228,7 +228,7 @@ controller did on the last image.
 ## 7. The configuration
 
 All the settings (servo calibration, Kp, camera…) are read **once** at
-startup from `config/bigbrother.toml` (see `docs/config.md`). `run()` loads
+startup from `config/owlsight.toml` (see `docs/config.md`). `run()` loads
 the file, prints any warnings, then hands each module **its own**
 structure: `config.camera` to `Camera`, `config.controller` to
 `Controller`, etc.
@@ -238,12 +238,12 @@ structure: `config.camera` to `Camera`, `config.controller` to
 ## 8. Usage
 
 ```bash
-./build/bigbrother --dry-run   # 1. check the signs, servos still
-./build/bigbrother             # 2. real tracking (servo power supply on)
-./build/bigbrother --config other.toml   # another config file
-./build/bigbrother --display window      # see the camera in a window (ssh -X)
-./build/bigbrother --display web         # ... or in a browser (display.md §7)
-./build/bigbrother --help
+./build/owlsight --dry-run   # 1. check the signs, servos still
+./build/owlsight             # 2. real tracking (servo power supply on)
+./build/owlsight --config other.toml   # another config file
+./build/owlsight --display window      # see the camera in a window (ssh -X)
+./build/owlsight --display web         # ... or in a browser (display.md §7)
+./build/owlsight --help
 ```
 
 Ctrl+C to stop: "Stop requested.", then "Arm parked, servos released."

@@ -11,7 +11,7 @@
 
 #include <sys/mman.h> // mmap, munmap
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -236,4 +236,4 @@ void Camera::cleanup() noexcept
     }
 }
 
-} // namespace bigbrother
+} // namespace owlsight

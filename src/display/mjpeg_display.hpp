@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-namespace bigbrother {
+namespace owlsight {
 
 // Streams the images to web browsers as MJPEG ("Motion JPEG": a series of
 // JPEG images, each one replacing the previous one), through a tiny
@@ -66,4 +66,4 @@ private:
     std::jthread server_;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

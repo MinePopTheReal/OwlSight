@@ -1,7 +1,7 @@
-# BigBrother configuration.
+# OwlSight configuration.
 #
 # Read once at startup: edit, save, and restart the program
-#     ./build/bigbrother [--config config/bigbrother.toml] [--dry-run]
+#     ./build/owlsight [--config config/owlsight.toml] [--dry-run]
 #
 # Any key may be removed: the program then uses its built-in default
 # (except [servos.*], which are required). An unknown key is reported as a

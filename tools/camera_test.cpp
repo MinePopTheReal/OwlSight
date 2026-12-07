@@ -15,8 +15,8 @@
 #include <string>
 
 using namespace std::chrono_literals;
-using bigbrother::Camera;
-using bigbrother::CameraConfig;
+using owlsight::Camera;
+using owlsight::CameraConfig;
 
 int main(int argc, char* argv[])
 {

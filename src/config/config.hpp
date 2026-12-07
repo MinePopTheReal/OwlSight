@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace bigbrother {
+namespace owlsight {
 
 struct HardwareConfig {
     std::string i2cBus = "/dev/i2c-1";
@@ -38,7 +38,7 @@ struct LoadedConfig {
     std::vector<std::string> warnings;
 };
 
-inline constexpr const char* kDefaultConfigPath = "config/bigbrother.toml";
+inline constexpr const char* kDefaultConfigPath = "config/owlsight.toml";
 
 // Reads a TOML configuration file once.
 //   - missing key           -> default value of the code (servos: error)
@@ -46,4 +46,4 @@ inline constexpr const char* kDefaultConfigPath = "config/bigbrother.toml";
 //   - wrong type, bad value -> std::runtime_error naming the file and line
 [[nodiscard]] LoadedConfig loadConfig(const std::string& path);
 
-} // namespace bigbrother
+} // namespace owlsight

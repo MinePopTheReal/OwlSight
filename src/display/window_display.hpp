@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace bigbrother {
+namespace owlsight {
 
 // Shows the images in a window with OpenCV (cv::imshow). On this headless Pi
 // the window only exists through SSH X11 forwarding (`ssh -X`): it opens on
@@ -21,10 +21,10 @@ public:
 
 private:
     DisplayConfig config_;
-    std::string name_ = "BigBrother";
+    std::string name_ = "OwlSight";
     cv::Mat scaled_; // reused between calls when scale != 1
     bool shownOnce_ = false;
     bool quit_ = false;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

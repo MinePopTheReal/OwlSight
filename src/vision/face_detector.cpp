@@ -5,7 +5,7 @@
 #include <format>
 #include <stdexcept>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -95,4 +95,4 @@ std::vector<Face> FaceDetector::detect(const cv::Mat& image)
     return faces;
 }
 
-} // namespace bigbrother
+} // namespace owlsight

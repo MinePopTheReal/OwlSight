@@ -4,7 +4,7 @@
 #include <format>
 #include <stdexcept>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -73,4 +73,4 @@ double Servo::angleToPulseUs(double angleDeg) const
     return pulseForAngle(config_, angleDeg);
 }
 
-} // namespace bigbrother
+} // namespace owlsight

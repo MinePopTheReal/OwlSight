@@ -2,7 +2,7 @@
 // checks the saturation, then parks the arm (center, pause, outputs off).
 //
 // Run from the repo root, with the servo power supply ON:
-//     ./build/servo_test [config.toml]     (default: config/bigbrother.toml)
+//     ./build/servo_test [config.toml]     (default: config/owlsight.toml)
 //
 // Expected with a correct calibration: positive angles go RIGHT (pan) and
 // UP (tilt).
@@ -18,9 +18,9 @@
 #include <thread>
 
 using namespace std::chrono_literals;
-using bigbrother::AppConfig;
-using bigbrother::Pca9685;
-using bigbrother::Servo;
+using owlsight::AppConfig;
+using owlsight::Pca9685;
+using owlsight::Servo;
 
 namespace {
 
@@ -36,10 +36,10 @@ void moveAndReport(Servo& servo, const char* name, double angleDeg)
 
 int main(int argc, char* argv[])
 {
-    const std::string configPath = (argc > 1) ? argv[1] : bigbrother::kDefaultConfigPath;
+    const std::string configPath = (argc > 1) ? argv[1] : owlsight::kDefaultConfigPath;
 
     try {
-        const auto loaded = bigbrother::loadConfig(configPath);
+        const auto loaded = owlsight::loadConfig(configPath);
         for (const std::string& warning : loaded.warnings) {
             std::cerr << "Warning: " << warning << '\n';
         }

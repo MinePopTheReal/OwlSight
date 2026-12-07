@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string>
 
-namespace bigbrother {
+namespace owlsight {
 
 // Driver for the NXP PCA9685: 16-channel, 12-bit PWM generator over I2C.
 // Works in microseconds of pulse width; knows nothing about servos or angles.
@@ -51,4 +51,4 @@ private:
     double frequencyHz_ = 0.0;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

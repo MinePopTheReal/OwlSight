@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -67,4 +67,4 @@ void WindowDisplay::show(const cv::Mat& image)
     }
 }
 
-} // namespace bigbrother
+} // namespace owlsight

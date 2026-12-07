@@ -2,7 +2,7 @@
 
 #include <opencv2/core.hpp>
 
-namespace bigbrother {
+namespace owlsight {
 
 // Settings shared by every kind of display.
 struct DisplayConfig {
@@ -49,4 +49,4 @@ protected:
     Display& operator=(const Display&) = delete;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

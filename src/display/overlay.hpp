@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace bigbrother {
+namespace owlsight {
 
 // Everything drawn on top of a camera image. Independent of where the image
 // goes (window, future web stream...): any Display can reuse it.
@@ -22,4 +22,4 @@ struct Overlay {
 // Draws `overlay` on `image` (modified in place).
 void drawOverlay(cv::Mat& image, const Overlay& overlay);
 
-} // namespace bigbrother
+} // namespace owlsight

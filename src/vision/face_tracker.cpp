@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -56,4 +56,4 @@ void FaceTracker::reset()
     last_.reset();
 }
 
-} // namespace bigbrother
+} // namespace owlsight

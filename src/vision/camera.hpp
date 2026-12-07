@@ -24,7 +24,7 @@ class Request;
 class Stream;
 } // namespace libcamera
 
-namespace bigbrother {
+namespace owlsight {
 
 struct CameraConfig {
     cv::Size size{320, 240};
@@ -97,4 +97,4 @@ private:
     bool requeue_ = false;                 // false once stopping: buffers are no longer given back
 };
 
-} // namespace bigbrother
+} // namespace owlsight

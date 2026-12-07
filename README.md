@@ -1,5 +1,3 @@
-*Personal project by tmalpert.*
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/owl_logo_white.svg">
@@ -41,12 +39,6 @@ OwlSight is a small 3D-printed robot arm with a camera at its end that
 **follows a human face**. A neural network finds the faces in each image,
 and two servo motors turn the camera (left/right and up/down) to keep the
 followed face in the center of the picture.
-
-> **Why an owl?** An owl cannot move its eyes in their sockets: to look at
-> something, it has to turn its whole head. The camera of this arm is in
-> the same situation. It is fixed, so to follow a face, the whole "head"
-> turns while the base stays still. In the logo, one of the owl's eyes is
-> a camera lens.
 
 The project runs on a **Raspberry Pi 4** and is written in **C++20**, with
 a clean architecture, a time-aware controller, and hand-written low-level
@@ -396,7 +388,7 @@ root** (the model and config paths are relative to it).
 
 | Program           | Description                                                                    |
 |-------------------|--------------------------------------------------------------------------------|
-| `bigbrother`      | The face-tracking program                                                      |
+| `owlsight`      | The face-tracking program                                                      |
 | `servo_calibrate` | Moves one servo by hand (arrow keys): used to assemble the arm, check its mechanical limits and calibrate it; prints a TOML block to paste |
 | `servo_test`      | Moves each servo a few degrees, checks the clamping, then parks the arm        |
 | `camera_test`     | Captures for 5 s, prints the real frame rate and saves an image                |
@@ -420,7 +412,7 @@ With the servo power supply on, for each servo:
 
 Move the servo with the arrow keys, mark the center (`c`), the negative
 limit (`n`: left / down) and the positive limit (`p`: right / up), then quit
-(`x`). Paste the printed block into `config/bigbrother.toml` as
+(`x`). Paste the printed block into `config/owlsight.toml` as
 `[servos.pan]` or `[servos.tilt]`, and check with `./build/servo_test`.
 
 ## Example Usage
@@ -428,19 +420,19 @@ limit (`n`: left / down) and the positive limit (`p`: right / up), then quit
 Check everything without moving the arm:
 
 ```sh
-./build/bigbrother --dry-run
+./build/owlsight --dry-run
 ```
 
 Track for real (servo power supply on), stop with `Ctrl+C`:
 
 ```sh
-./build/bigbrother
+./build/owlsight
 ```
 
 Watch the camera in a web browser. On the Pi:
 
 ```sh
-./build/bigbrother --display web
+./build/owlsight --display web
 ```
 
 then on your computer, open an SSH tunnel and browse to
@@ -454,7 +446,7 @@ Or in a window, if your computer runs an X server (Linux):
 
 ```sh
 ssh -X <user>@<pi-address>
-./build/bigbrother --display window      # q or Esc in the window to quit
+./build/owlsight --display window      # q or Esc in the window to quit
 ```
 
 Once per second, the terminal shows what is happening:
@@ -472,7 +464,7 @@ Once per second, the terminal shows what is happening:
 
 ## Configuration
 
-Everything is set in [`config/bigbrother.toml`](./config/bigbrother.toml)
+Everything is set in [`config/owlsight.toml`](./config/owlsight.toml)
 (another file can be given with `--config <file>`). The file is read once
 at startup: edit it, then restart the program.
 
@@ -507,7 +499,7 @@ Main keys (see [`docs/config.md`](./docs/config.md) for all of them):
 %%{init: {'theme': 'base', 'themeVariables': {'lineColor': '#3b82f6'}}}%%
 flowchart LR
     classDef default fill:#3b82f6,stroke:#1e3a8a,stroke-width:2px,color:#ffffff
-    toml["config/bigbrother.toml"] -->|loadConfig| app["AppConfig"]
+    toml["config/owlsight.toml"] -->|loadConfig| app["AppConfig"]
     app --> camera["Camera"]
     app --> detector["FaceDetector"]
     app --> tracker["FaceTracker"]
@@ -518,11 +510,11 @@ flowchart LR
 
 | Library / folder                   | Content                                                                             |
 |------------------------------------|-------------------------------------------------------------------------------------|
-| `src/hardware/` (`bigbrother_hardware`) | `I2cDevice`, `Pca9685`, `Servo` and the servo calibration check                |
-| `src/vision/` (`bigbrother_vision`)  | `Camera` (libcamera), `FaceDetector` (YuNet), `FaceTracker`                       |
-| `src/control/` (`bigbrother_control`) | `Controller`: the control law, pure computation                                  |
-| `src/display/` (`bigbrother_display`) | `Display` interface, `WindowDisplay`, `MjpegDisplay`, overlay drawing            |
-| `src/config/` (`bigbrother_config`)   | `loadConfig`: TOML file → `AppConfig`                                            |
+| `src/hardware/` (`owlsight_hardware`) | `I2cDevice`, `Pca9685`, `Servo` and the servo calibration check                |
+| `src/vision/` (`owlsight_vision`)  | `Camera` (libcamera), `FaceDetector` (YuNet), `FaceTracker`                       |
+| `src/control/` (`owlsight_control`) | `Controller`: the control law, pure computation                                  |
+| `src/display/` (`owlsight_display`) | `Display` interface, `WindowDisplay`, `MjpegDisplay`, overlay drawing            |
+| `src/config/` (`owlsight_config`)   | `loadConfig`: TOML file → `AppConfig`                                            |
 | `src/main.cpp`                     | the main loop, `Arm` (parks the arm), signal handling, command line                 |
 | `tools/`                           | calibration and test programs                                                       |
 | `model/`                           | YuNet model (ONNX)                                                                  |
@@ -537,7 +529,7 @@ Relationships:
   face position and `dt`, and returns an angle step;
 - `FaceDetector` has no memory; `FaceTracker` holds the memory of who is
   followed;
-- the libraries only depend "downwards": `bigbrother_config` depends on the
+- the libraries only depend "downwards": `owlsight_config` depends on the
   others, none of them depends on it. libcamera and toml++ are private
   dependencies, hidden in a single `.cpp` file each.
 

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -159,4 +159,4 @@ PanTilt Controller::returnHomeStep(double dtS, PanTilt current) const
     };
 }
 
-} // namespace bigbrother
+} // namespace owlsight

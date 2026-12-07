@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -143,4 +143,4 @@ void Pca9685::writeChannel(std::uint8_t firstRegister, std::uint16_t onTicks, st
     device_.writeRegisters(firstRegister, data);
 }
 
-} // namespace bigbrother
+} // namespace owlsight

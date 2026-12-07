@@ -30,9 +30,9 @@
 #include <unistd.h>  // read, STDIN_FILENO
 
 using namespace std::chrono_literals;
-using bigbrother::Pca9685;
-using bigbrother::Servo;
-using bigbrother::ServoConfig;
+using owlsight::Pca9685;
+using owlsight::Servo;
+using owlsight::ServoConfig;
 
 namespace {
 
@@ -155,7 +155,7 @@ void printResult(int channel, const std::optional<double>& center,
 
     std::cout << std::format(
         "Suggested config (limits include a {} deg safety margin).\n"
-        "Paste it in config/bigbrother.toml, replacing XXX by pan or tilt:\n\n"
+        "Paste it in config/owlsight.toml, replacing XXX by pan or tilt:\n\n"
         "[servos.XXX]\n"
         "channel = {}\n"
         "center_pulse_us = {:.0f}\n"

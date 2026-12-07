@@ -4,7 +4,7 @@
 
 #include <format>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -63,4 +63,4 @@ void drawOverlay(cv::Mat& image, const Overlay& overlay)
     }
 }
 
-} // namespace bigbrother
+} // namespace owlsight

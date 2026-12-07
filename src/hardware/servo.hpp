@@ -2,7 +2,7 @@
 
 #include "hardware/pca9685.hpp"
 
-namespace bigbrother {
+namespace owlsight {
 
 // Calibration of one servo, as measured with tools/servo_calibrate.
 //
@@ -70,4 +70,4 @@ private:
     double angleDeg_ = 0.0;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

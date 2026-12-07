@@ -21,7 +21,7 @@
 
 using namespace std::chrono_literals;
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -36,7 +36,7 @@ constexpr int kSocketTimeoutS = 2;
 constexpr std::string_view kIndexPage =
     "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width\">"
-    "<title>BigBrother</title>"
+    "<title>OwlSight</title>"
     "<style>body{margin:0;background:#111;display:flex;align-items:center;"
     "justify-content:center;height:100vh}"
     "img{width:min(100vw,133vh);image-rendering:auto}</style></head>"
@@ -327,4 +327,4 @@ void MjpegDisplay::stream(std::stop_token stop, int clientFd)
     }
 }
 
-} // namespace bigbrother
+} // namespace owlsight

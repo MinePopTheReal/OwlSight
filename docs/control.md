@@ -340,8 +340,8 @@ Benefits:
 - testable without hardware (give it numbers, look at the numbers);
 - makes a "dry-run" mode possible, which prints the commands without
   moving;
-- the controller does not depend on `bigbrother_hardware`. It has its own
-  CMake library, `bigbrother_control`, which only depends on OpenCV (for
+- the controller does not depend on `owlsight_hardware`. It has its own
+  CMake library, `owlsight_control`, which only depends on OpenCV (for
   `cv::Point2f` and `cv::Size`).
 
 ### C++ details
@@ -395,7 +395,7 @@ Kp = 3, τ = 0.1 s, dead zone 1.5°):
 | `returnHomeSpeedDegPerS` | 20 °/s | faster return to the center |
 
 These are the code's default values. They are set in the `[controller]`
-section of `config/bigbrother.toml` (see [config.md](config.md)).
+section of `config/owlsight.toml` (see [config.md](config.md)).
 
 ---
 
@@ -455,7 +455,7 @@ delay). The real trade-off is therefore:
 
 **Kp = 6 /s, τ = 0.04 s, dead zone 1°** (the code's default values): about
 2.5× less lag than with Kp = 3, for a moderate overshoot. The
-`config/bigbrother.toml` file raises Kp further (8 to 10): the arm is more
+`config/owlsight.toml` file raises Kp further (8 to 10): the arm is more
 responsive, at the cost of a slightly more visible overshoot. If the arm
 still drags behind a walking person while a higher Kp makes it oscillate, it
 is time to add an **I** term (§3), which is precisely meant to catch up this

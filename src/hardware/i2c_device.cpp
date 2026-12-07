@@ -11,7 +11,7 @@
 #include <sys/ioctl.h>     // ioctl
 #include <unistd.h>        // close, read, write
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -94,4 +94,4 @@ std::uint8_t I2cDevice::readRegister(std::uint8_t reg)
     return value;
 }
 
-} // namespace bigbrother
+} // namespace owlsight

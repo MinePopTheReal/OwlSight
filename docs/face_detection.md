@@ -210,7 +210,7 @@ the fps: this was a flaw of the old version.
 | `forgetAfter` | 500 ms | loss duration before forgetting the followed person |
 
 These are the code's default values. They are set in the `[detector]` and
-`[tracker]` sections of `config/bigbrother.toml` (see [config.md](config.md)).
+`[tracker]` sections of `config/owlsight.toml` (see [config.md](config.md)).
 
 The network's input size adapts by itself to the image it receives:
 `setInputSize()` is only called when the size **changes**, because it is a

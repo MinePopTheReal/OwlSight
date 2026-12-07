@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace bigbrother {
+namespace owlsight {
 
 namespace {
 
@@ -283,4 +283,4 @@ LoadedConfig loadConfig(const std::string& path)
     return result;
 }
 
-} // namespace bigbrother
+} // namespace owlsight

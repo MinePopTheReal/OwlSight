@@ -376,7 +376,7 @@ real headers.
 The consequence, visible in `CMakeLists.txt`:
 
 ```cmake
-target_link_libraries(bigbrother_vision
+target_link_libraries(owlsight_vision
     PUBLIC ${OpenCV_LIBS}          # camera.hpp uses cv::Mat → users need it
     PRIVATE PkgConfig::LIBCAMERA   # hidden in camera.cpp → users don't need it
 )

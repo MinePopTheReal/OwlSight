@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace bigbrother {
+namespace owlsight {
 
 // One face found in an image. Coordinates are in pixels of that image.
 struct Face {
@@ -50,4 +50,4 @@ private:
     cv::Mat raw_;         // YuNet output, reused between calls (no reallocation)
 };
 
-} // namespace bigbrother
+} // namespace owlsight

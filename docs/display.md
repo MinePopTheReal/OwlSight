@@ -28,7 +28,7 @@ web browser (`src/display/`), and why it is built around an **interface**.
 ```
   Raspberry Pi                                          PC (Linux)
  ┌────────────────────────┐   SSH tunnel (encrypted)   ┌───────────────────────┐
- │ bigbrother             │                            │ XWayland (X server)   │
+ │ owlsight             │                            │ XWayland (X server)   │
  │   cv::imshow(image) ───┼──▶ "draw these pixels" ───┼──▶ window on screen    │
  │   (OpenCV → Qt → X11)  │ ◀── keys, clicks ──────────┼──                     │
  └────────────────────────┘                            └───────────────────────┘
@@ -195,9 +195,9 @@ avoids this trap.
 ## 5. The settings (`[display]` in the TOML) and the command line
 
 ```bash
-./build/bigbrother --display window             # tracking + X11 window
-./build/bigbrother --display window --dry-run   # window, servos still
-./build/bigbrother --display web                # tracking + browser stream (§7)
+./build/owlsight --display window             # tracking + X11 window
+./build/owlsight --display window --dry-run   # window, servos still
+./build/owlsight --display web                # tracking + browser stream (§7)
 ```
 
 | Key | Default | Role |
@@ -226,7 +226,7 @@ echo $DISPLAY                 # localhost:10.0 → -X worked (empty = failed)
 | Symptom | Fix |
 |---|---|
 | `$DISPLAY` empty on the Pi | `xauth` missing on the PC, or try `ssh -Y` |
-| Qt error `BadAccess` / `MIT-SHM` | `QT_X11_NO_MITSHM=1 ./build/bigbrother --display window` |
+| Qt error `BadAccess` / `MIT-SHM` | `QT_X11_NO_MITSHM=1 ./build/owlsight --display window` |
 | Slow or stuttering window | `ssh -X -C` (compression), or `max_fps = 15` |
 
 ### The cost, measured live
@@ -261,7 +261,7 @@ loop carries on. It is only worth doing if the numbers justify it.
 ```
   Raspberry Pi                                        PC (or phone)
  ┌─────────────────────────────┐   HTTP (network)    ┌──────────────────────────┐
- │ bigbrother --display web    │                     │ browser                  │
+ │ owlsight --display web    │                     │ browser                  │
  │  image → JPEG (~12 KB) ─────┼──▶ JPEG, JPEG, ... ─┼──▶ http://localhost:8080 │
  │  small hand-written web     │                     │    = live video          │
  │  server (sockets)           │                     │                          │
@@ -287,7 +287,7 @@ loop carries on. It is only worth doing if the numbers justify it.
  web_allow_network = false (default): the server listens on 127.0.0.1 (the Pi itself)
 
    PC                                  Raspberry Pi
-   browser ─────▶ localhost:8080 ═══ encrypted SSH tunnel ═══▶ 127.0.0.1:8080 bigbrother
+   browser ─────▶ localhost:8080 ═══ encrypted SSH tunnel ═══▶ 127.0.0.1:8080 owlsight
                   (on the PC)         ssh -N -L 8080:localhost:8080 <pi>
 
    another Wi-Fi device ──▶ <pi-ip>:8080 ──✘ refused (nobody listens there)

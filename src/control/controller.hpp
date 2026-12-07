@@ -4,7 +4,7 @@
 
 #include <optional>
 
-namespace bigbrother {
+namespace owlsight {
 
 // A pair of angles, in degrees, using the servos' logical convention:
 // positive pan = right, positive tilt = up.
@@ -93,4 +93,4 @@ private:
     Mode mode_ = Mode::Holding;
 };
 
-} // namespace bigbrother
+} // namespace owlsight

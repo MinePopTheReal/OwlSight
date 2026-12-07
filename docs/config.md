@@ -1,6 +1,6 @@
 # The configuration (TOML)
 
-All the program's settings are in **`config/bigbrother.toml`**. Edit it,
+All the program's settings are in **`config/owlsight.toml`**. Edit it,
 save it, restart: no need to recompile to change Kp or the calibration.
 
 Code: `src/config/config.{hpp,cpp}`.
@@ -61,7 +61,7 @@ Common pitfalls:
 ## 2. The path of the settings
 
 ```
- config/bigbrother.toml
+ config/owlsight.toml
         │  toml++: text → tree of values
         ▼
  loadConfig()  ─── the ONLY code that knows TOML
@@ -80,7 +80,7 @@ Common pitfalls:
 - The modules (`Camera`, `Controller`…) know nothing about the file: they
   receive their `struct ...Config`, and do not know it comes from a file.
   TOML could be replaced by something else without touching them.
-- toml++ is linked `PRIVATE` to the `bigbrother_config` library: only
+- toml++ is linked `PRIVATE` to the `owlsight_config` library: only
   `config.cpp` includes it, like libcamera for `camera.cpp`.
 
 ---
@@ -101,10 +101,10 @@ Common pitfalls:
 Real examples of messages:
 
 ```
-Warning: config/bigbrother.toml:53: unknown key 'controller.gian' (ignored; typo?)
-Error: config/bigbrother.toml:53: 'controller.gain' must be a number
-Error: config/bigbrother.toml:42:9: Error while parsing value: could not determine value type
-Error: config/bigbrother.toml: [servos.tilt]: servo: angle -53.4 deg gives a 2993 us pulse, outside the safe 500-2500 us range
+Warning: config/owlsight.toml:53: unknown key 'controller.gian' (ignored; typo?)
+Error: config/owlsight.toml:53: 'controller.gain' must be a number
+Error: config/owlsight.toml:42:9: Error while parsing value: could not determine value type
+Error: config/owlsight.toml: [servos.tilt]: servo: angle -53.4 deg gives a 2993 us pulse, outside the safe 500-2500 us range
 ```
 
 **Why a warning, and not nothing at all, for an unknown key?** Without a
@@ -240,7 +240,7 @@ Change **one setting at a time**, then restart:
 ```
 
 ```bash
-nano config/bigbrother.toml      # or another editor
-./build/bigbrother               # restart
-./build/bigbrother --dry-run     # check a file without moving the arm
+nano config/owlsight.toml      # or another editor
+./build/owlsight               # restart
+./build/owlsight --dry-run     # check a file without moving the arm
 ```

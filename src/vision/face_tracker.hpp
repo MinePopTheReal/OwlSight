@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-namespace bigbrother {
+namespace owlsight {
 
 struct FaceTrackerConfig {
     // If no face at all is seen for this long, the tracked face is forgotten
@@ -41,4 +41,4 @@ private:
     Clock::time_point lastSeen_; // when it was last seen
 };
 
-} // namespace bigbrother
+} // namespace owlsight
