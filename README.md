@@ -25,7 +25,6 @@
   - [Display](#display)
 - [Performance Analysis](#performance-analysis)
 - [Design Decisions](#design-decisions)
-- [Challenges Faced](#challenges-faced)
 - [Instructions](#instructions)
 - [Example Usage](#example-usage)
 - [Configuration](#configuration)
@@ -82,7 +81,9 @@ learned a lot.
 ### Project Preview
 
 <p align="center">
-  <img src="docs/assets/owlsight_arm.jpg" width="50%" alt="The OwlSight arm: a camera on two servos, mounted above the Raspberry Pi and the PCA9685 board">
+  <img src="docs/assets/owlsight_front.jpg" width="32%" alt="OwlSight from the front: the camera on its tilt bracket, above the pan servo and the owl logo engraved on the top plate">
+  <img src="docs/assets/owlsight_back.jpg" width="32%" alt="OwlSight from the back: the tilt servo, the camera ribbon cable and the PCA9685 board stacked on the Raspberry Pi">
+  <img src="docs/assets/owlsight_side.jpg" width="32%" alt="OwlSight from the side: the camera tilted up, with the Raspberry Pi's USB and Ethernet ports below">
 </p>
 
 ## System Architecture
@@ -148,7 +149,7 @@ The parts I used, with the links where I bought them:
 | CSI ribbon cable, 50 cm | 1 | links the camera to the Pi; long enough to follow the arm's moves | [Amazon](https://www.amazon.fr/dp/B01MU2HAOM) |
 | Miuzei 180° all-metal servos | 2 | pan (left/right) and tilt (up/down) | [Amazon](https://www.amazon.fr/dp/B0C1TXW74L) |
 | PCA9685 16-channel PWM board | 1 | generates the servo pulses, driven by the Pi over I2C | [Amazon](https://www.amazon.fr/dp/B072N8G7Y9) |
-| Female-female jumper wires | 4 | Pi GPIO → PCA9685 (3.3 V, SDA, SCL, GND) | [Amazon](https://www.amazon.fr/dp/B074P726ZR) |
+| Female-female jumper wires | 4 | Pi pins 3, 4, 5, 6 → PCA9685 (SDA, VCC 5 V, SCL, GND) | [Amazon](https://www.amazon.fr/dp/B074P726ZR) |
 | USB cable with open ends | 1 | servo power: plugged into a USB 5 V source, its bare wires go to the PCA9685's power terminal (V+ / GND); see the note below | [Amazon](https://www.amazon.fr/dp/B0D2VMSMGC) |
 | Standoffs and screws | – | hold the 3D-printed plates above the Pi | [Amazon](https://www.amazon.fr/dp/B09P8VB2G4) |
 | 3D-printed frame | 1 | base plate, servo brackets, camera holder | [`3D_models/`](./3D_models/) |
@@ -159,13 +160,15 @@ The parts I used, with the links where I bought them:
 
 The last four lines have no link: I already had them.
 
+> [!NOTE]
 > **About the servo power source:** the USB cable needs something to plug
 > into. I used a power bank I already had, and it is not ideal: many power
 > banks **switch themselves off** when the current drawn stays low for a
 > while (servos holding still draw very little), and the servos then stop
 > responding. A **USB wall charger** (5 V, 3 A or more) avoids that.
 
-> **Tip:** prefer **brass** (or at least steel) standoffs. The plastic ones
+> [!TIP]
+> Prefer **brass** (or at least steel) standoffs. The plastic ones
 > I used work, but their thread strips easily if they are tightened too
 > hard.
 
@@ -174,9 +177,9 @@ The last four lines have no link: I already had them.
 ```
  Raspberry Pi 4                       PCA9685                       Servos
  ┌──────────────────┐                ┌──────────────────┐
- │ pin 1   3.3 V ───┼────────────────┼── VCC (logic)    │
  │ pin 3   SDA   ───┼────────────────┼── SDA            │   channel 0 ──── tilt servo
- │ pin 5   SCL   ───┼────────────────┼── SCL            │   channel 1 ──── pan servo
+ │ pin 4   5 V   ───┼────────────────┼── VCC (logic)    │   channel 1 ──── pan servo
+ │ pin 5   SCL   ───┼────────────────┼── SCL            │
  │ pin 6   GND   ───┼───────┬────────┼── GND            │
  │ CSI ── camera    │       │        │  V+ (servo power)│
  └──────────────────┘       │        └────────┬─────────┘
@@ -186,7 +189,8 @@ The last four lines have no link: I already had them.
                                 └─────────────────┘
 ```
 
-> **Important:** the servos must **not** be powered by the Pi's 5 V pin:
+> [!CAUTION]
+> The servos must **not** be powered by the Pi's 5 V pin:
 > they draw too much current and would make the Pi reboot. Use a separate
 > supply, and **connect its ground to the Pi's ground** (common GND),
 > otherwise the PWM signals have no reference.
@@ -275,7 +279,8 @@ tracking down, and only encodes JPEGs while someone is watching.
 
 ## Performance Analysis
 
-> **note:** measured on a Raspberry Pi 4, at 320×240.
+> [!NOTE]
+> Measured on a Raspberry Pi 4, at 320×240.
 
 | Step                                  | Time / rate                                      |
 |---------------------------------------|--------------------------------------------------|
@@ -299,9 +304,10 @@ Controller tuning, simulated with a 2-image delay:
 | 6        | 0.04 s      | 2.5°                               | 1.9°                           |
 | 8        | 0.04 s      | 1.6°                               | 3.6°                           |
 
->**note:** a P controller always lags behind a moving target by about
->`speed / Kp`: a higher gain follows better but overshoots more on sudden
->moves. The shipped configuration uses Kp = 10, tuned on the real arm.
+> [!NOTE]
+> A P controller always lags behind a moving target by about
+> `speed / Kp`: a higher gain follows better but overshoots more on sudden
+> moves. The shipped configuration uses Kp = 10, tuned on the real arm.
 
 ## Design Decisions
 
@@ -340,18 +346,6 @@ Controller tuning, simulated with a 2-image delay:
   destructor centers the servos and releases them, so it happens on a
   normal stop, on `Ctrl+C`/`SIGTERM` (caught by a signal handler that only
   sets an atomic flag), and when an exception is thrown.
-
-## Challenges Faced
-
-| Issue | Root cause | Fix |
-|---|---|---|
-| The YuNet model of the Python version would not load | Its block-quantized INT8 format is not supported by OpenCV 4.10 | Benchmark the alternatives: the fp32 model is as fast on the Pi, so it replaced it |
-| Calibrated servo limits were wrong | The calibration tool's own 500–2500 µs safety clamp was mistaken for the frame's limits, and the µs-per-degree value was wrong | Warn when a limit equals a safety bound; use the measured 2000 µs / 180° |
-| `ERROR ... queueRequest()` when stopping the camera | Race: libcamera's thread gave a buffer back while the main thread was stopping the camera | A flag under the same mutex stops the requeuing; the mutex is released before `stop()` to avoid a deadlock |
-| First tracking runs "much too sluggish" | A P controller lags a moving target by `speed / Kp`, and the 0.1 s smoothing added more delay than the camera itself | Higher gain, shorter smoothing (see [Performance Analysis](#performance-analysis)) |
-| The arm lost the face during fast moves, although it stayed in the image | **Motion blur**: in dim light the exposure gets long, and the arm's own motion blurs the whole image | Coasting: keep moving briefly when the face is lost instead of stopping (and more light) |
-| A wrong servo calibration was accepted in `--dry-run` | The check lived in the `Servo` constructor, and no `Servo` is created in dry-run mode | Move it into a function also called when the config file is loaded |
-| Possible crash when a browser tab is closed | Writing to a closed socket raises `SIGPIPE`, which kills the program by default (without parking the arm) | `send(..., MSG_NOSIGNAL)` and 2 s socket timeouts |
 
 ## Instructions
 
