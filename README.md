@@ -1,13 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/owl_logo_white.svg">
-    <img src="docs/assets/logo/owl_logo.svg" width="180" alt="OwlSight logo: an owl whose right eye is a camera lens">
-  </picture>
+  <img src="docs/assets/logo/OwlSight.png" alt="OwlSight" width="100%">
 </p>
-
-<h1 align="center">OwlSight</h1>
-
-<p align="center"><i>A 3D-printed robot arm that follows your face.</i></p>
 
 ## Table of contents
 
